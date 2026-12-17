@@ -47,7 +47,7 @@ target_link_libraries(pes17 PRIVATE
     "-framework UIKit" "-framework Foundation" "-framework QuartzCore" "-framework Metal"
     "-framework GameController" "-framework UserNotifications" "-framework WebKit"
     "-framework AVFoundation" "-framework AudioToolbox"
-    "-framework CoreAudio" "-framework CoreGraphics"
+    "-framework CoreAudio" "-framework CoreGraphics" "-framework Security"
     # FFmpeg's decode.c (the XMA decoder's host, third_party/ffmpeg-xenia) calls
     # iconv for subtitle text; Android's libc has it built in, iOS has libiconv.
     iconv)

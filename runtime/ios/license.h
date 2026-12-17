@@ -1,0 +1,75 @@
+#pragma once
+// The launcher key (JPCPhone.key): PLAY needs a key file signed with the owner's private
+// key (tools/keys/make_key.py). Only the public key is here. The file is four lines:
+//     PES2018 key v1
+//     name: <holder>
+//     expires: <YYYY-MM-DD or never>
+//     sig: <base64 ECDSA P-256 / SHA-256 signature of the first three lines>
+#import <Foundation/Foundation.h>
+#import <Security/Security.h>
+
+static NSString* const kPESKeyFileName = @"JPCPhone.key";
+static NSString* const kPESKeyPublic =
+    @"BHjR2wC/oF3cg8jUQoolppTol0LPgkDM5xHio1cns6o9ArGeg1yCNsi0PmixZVW+1AQgwGG/QGMhxr02+i6k9eU=";
+
+// Where a key the player added may be: Documents (Files app), its Inbox (Open in…),
+// Mods (the inbox import's place for unknown files) and Downloads.
+static inline NSArray<NSString*>* PESKeyCandidates()
+{
+    NSString* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSMutableArray* out = [NSMutableArray array];
+    for (NSString* sub in @[@"", @"Inbox", @"Mods", @"Downloads"])
+        [out addObject:[[docs stringByAppendingPathComponent:sub] stringByAppendingPathComponent:kPESKeyFileName]];
+    return out;
+}
+
+// Checks one key file. On success `holder` is its name; otherwise `why` says what is wrong (Thai).
+static inline BOOL PESCheckKeyFile(NSString* path, NSString** holder, NSString** why)
+{
+    NSString* text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    if (!text) { if (why) *why = @"ไม่พบไฟล์กุญแจ JPCPhone.key"; return NO; }
+    NSMutableArray<NSString*>* lines = [NSMutableArray array];
+    for (NSString* line in [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet])
+        if (line.length) [lines addObject:[line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet]];
+    if (lines.count < 4 || ![lines[0] isEqualToString:@"PES2018 key v1"] || ![lines[1] hasPrefix:@"name: "] ||
+        ![lines[2] hasPrefix:@"expires: "] || ![lines[3] hasPrefix:@"sig: "])
+    { if (why) *why = @"ไฟล์กุญแจไม่ถูกรูปแบบ"; return NO; }
+
+    NSData* body = [[NSString stringWithFormat:@"%@\n%@\n%@", lines[0], lines[1], lines[2]] dataUsingEncoding:NSUTF8StringEncoding];
+    NSData* sig = [[NSData alloc] initWithBase64EncodedString:[lines[3] substringFromIndex:5] options:0];
+    NSData* pub = [[NSData alloc] initWithBase64EncodedString:kPESKeyPublic options:0];
+    NSDictionary* attrs = @{(id)kSecAttrKeyType: (id)kSecAttrKeyTypeECSECPrimeRandom,
+                            (id)kSecAttrKeyClass: (id)kSecAttrKeyClassPublic,
+                            (id)kSecAttrKeySizeInBits: @256};
+    SecKeyRef key = pub ? SecKeyCreateWithData((__bridge CFDataRef)pub, (__bridge CFDictionaryRef)attrs, NULL) : NULL;
+    BOOL ok = key && sig && SecKeyVerifySignature(key, kSecKeyAlgorithmECDSASignatureMessageX962SHA256,
+                                                  (__bridge CFDataRef)body, (__bridge CFDataRef)sig, NULL);
+    if (key) CFRelease(key);
+    if (!ok) { if (why) *why = @"ไฟล์กุญแจไม่ถูกต้อง (ลายเซ็นไม่ผ่าน)"; return NO; }
+
+    NSString* expires = [lines[2] substringFromIndex:9];
+    if (![expires isEqualToString:@"never"]) {
+        NSDateFormatter* f = [NSDateFormatter new];
+        f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        f.calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+        f.dateFormat = @"yyyy-MM-dd";
+        NSDate* end = [f dateFromString:expires];
+        if (!end || [[end dateByAddingTimeInterval:86400] compare:[NSDate date]] != NSOrderedDescending)
+        { if (why) *why = [NSString stringWithFormat:@"ไฟล์กุญแจหมดอายุแล้ว (%@)", expires]; return NO; }
+    }
+    if (holder) *holder = [lines[1] substringFromIndex:6];
+    return YES;
+}
+
+// The first valid key among the candidates.
+static inline BOOL PESHasValidKey(NSString** holder, NSString** why)
+{
+    NSString* firstWhy = nil;
+    for (NSString* path in PESKeyCandidates()) {
+        NSString* reason = nil;
+        if (PESCheckKeyFile(path, holder, &reason)) return YES;
+        if (!firstWhy || [firstWhy hasPrefix:@"ไม่พบ"]) firstWhy = reason;
+    }
+    if (why) *why = firstWhy;
+    return NO;
+}

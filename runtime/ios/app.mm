@@ -34,6 +34,7 @@
 #import "touch.h"
 #import "download.h"
 #import "remote_image.h"
+#import "license.h"
 
 #include <filesystem>
 #include <pthread.h>
@@ -1040,6 +1041,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     UIButton* _modsButton;
     bool _playRequested;
     bool _pickingMods;
+    bool _pickingKey;
     UIButton* _filesButton;
     PESDownloadManager* _downloadManager;
     UIButton* _downloadControlsButton;
@@ -1628,6 +1630,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     NSString* resName = [res isEqualToString:@"sharp"] ? @"Sharp" : [res isEqualToString:@"performance"] ? @"ประหยัด" : @"Native";
     NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
     const BOOL pad = GCController.controllers.count > 0;
+    const BOOL hasKey = PESHasValidKey(nil, nil);
 
     UIColor* lime = PESLime();
     UIColor* plain = [UIColor colorWithWhite:0.92 alpha:1];
@@ -1638,6 +1641,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
         @[@"เซฟเกม", hasSaves ? @"มีเซฟ" : @"ยังไม่มี", hasSaves ? lime : dim],
         @[@"ความละเอียด", [NSString stringWithFormat:@"%@ · %@ fps", resName, rate], plain],
         @[@"จอย", pad ? @"เชื่อมต่อแล้ว" : @"ไม่ได้เชื่อมต่อ", pad ? lime : dim],
+        @[@"กุญแจ", hasKey ? @"✓ ใช้ได้" : @"ยังไม่มี", hasKey ? lime : dim],
     ];
     NSMutableParagraphStyle* para = [NSMutableParagraphStyle new];
     para.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentRight location:width options:@{}]];
@@ -1748,6 +1752,8 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 - (void)playGame
 {
     if (g_installing.load() || g_started.load()) return;
+    NSString* why = nil;
+    if (!PESHasValidKey(nil, &why)) { [self askForKey:why]; return; }
     _playRequested = true;
     ApplyUserSettings(); // Apply the latest launcher choices before the renderer starts.
     [self startWhenFilesAreThere];
@@ -2589,6 +2595,29 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     [self presentViewController:page animated:YES completion:nil];
 }
 
+// PLAY needs JPCPhone.key (license.h). Without a good one, say why and offer to add it.
+- (void)askForKey:(NSString*)why
+{
+    if (self.presentedViewController) return;
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"ต้องใช้ไฟล์กุญแจ"
+        message:[NSString stringWithFormat:@"%@\n\nใส่ไฟล์ JPCPhone.key ที่ได้รับจากผู้พัฒนา แล้วกดเล่นเกมอีกครั้ง", why ?: @"ไม่พบไฟล์กุญแจ"]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"เลือกไฟล์กุญแจ" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction*) { [self chooseKey]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)chooseKey
+{
+    _pickingKey = true;
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
+        initWithDocumentTypes:@[@"public.data", @"public.text"] inMode:UIDocumentPickerModeImport];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = NO;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
 - (void)chooseMods
 {
     if (g_started.load() || g_installing.load()) return;
@@ -2634,6 +2663,23 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 
 - (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls
 {
+    if (_pickingKey)
+    {
+        _pickingKey = false;
+        NSURL* picked = urls.firstObject;
+        NSString* holder = nil, * why = nil;
+        if (picked && PESCheckKeyFile(picked.path, &holder, &why)) {
+            NSString* target = PESKeyCandidates().firstObject;   // Documents/JPCPhone.key
+            [NSFileManager.defaultManager removeItemAtPath:target error:nil];
+            [NSFileManager.defaultManager copyItemAtPath:picked.path toPath:target error:nil];
+            _status.text = [NSString stringWithFormat:@"🔑 ใส่ไฟล์กุญแจแล้ว · ของ %@", holder];
+            [self.view setNeedsLayout];
+        } else {
+            _status.text = why ?: @"ไฟล์กุญแจไม่ถูกต้อง";
+        }
+        _status.hidden = NO;
+        return;
+    }
     if (_pickingMods)
     {
         _pickingMods = false;
@@ -2710,6 +2756,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 {
     // Reset the MOD-picker mode on cancellation. Otherwise the next ISO
     // selection is incorrectly routed through the MOD import branch.
+    _pickingKey = false;
     if (_pickingMods) {
         _pickingMods = false;
         _status.text = @"ยกเลิกการเลือกไฟล์ MOD แล้ว";
