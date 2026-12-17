@@ -125,15 +125,15 @@ jobs:
       - name: Link pes17 target
         run: |
           ninja -C build-ios -j3 pes17
-          test -f build-ios/PES2017.app/PES2017
-          file build-ios/PES2017.app/PES2017
+          test -f build-ios/PES2018.app/PES2018
+          file build-ios/PES2018.app/PES2018
           ccache -s | tail -5
 
       - name: Compile result summary
         if: always()
         run: |
           echo "Compile-only workflow finished with job status: ${{ job.status }}"
-          if [ -f build-ios/PES2017.app/PES2017 ]; then
+          if [ -f build-ios/PES2018.app/PES2018 ]; then
             echo "Runtime executable exists; IPA packaging was not run."
           else
             echo "Runtime executable was not produced."
