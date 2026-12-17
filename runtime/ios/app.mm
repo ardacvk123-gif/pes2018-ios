@@ -1419,6 +1419,8 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     UIView* _updateCheckOverlay;  // centered "checking for update" notice
     bool _updateChecking;         // a check is already in flight
     UIButton* _patchStoreButton;  // "download patch" button on the launcher
+    NSArray<NSDictionary*>* _storePatches;  // store/patches.json, fetched when the store opens
+    NSArray<NSDictionary*>* _storeSaves;    // store/saves.json
 }
 
 - (void)loadView
@@ -1531,22 +1533,20 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     _updateButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_updateButton setTitle:@"⟳  อัพเดท" forState:UIControlStateNormal];
     [_updateButton addTarget:self action:@selector(checkForUpdateTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_updateButton primary:NO];
+    [self styleGlassButton:_updateButton];
     [_launcher addSubview:_updateButton];
 
     _patchStoreButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_patchStoreButton setTitle:@"🧩  แพทช์" forState:UIControlStateNormal];
     [_patchStoreButton addTarget:self action:@selector(showPatchStore) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_patchStoreButton primary:NO];
+    [self styleGlassButton:_patchStoreButton];
     [_launcher addSubview:_patchStoreButton];
 
     _saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_saveButton setTitle:@"💾  เซฟ" forState:UIControlStateNormal];
     [_saveButton addTarget:self action:@selector(showSaveStore) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_saveButton primary:NO];
+    [self styleGlassButton:_saveButton];
     [_launcher addSubview:_saveButton];
-    // Update check, patch store and save store serve PES 2017 files: not shown for 2018.
-    _updateButton.hidden = _patchStoreButton.hidden = _saveButton.hidden = YES;
 
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_playButton setTitle:@"▶  เล่นเกม" forState:UIControlStateNormal];
@@ -1932,9 +1932,12 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     const CGFloat menuH = (compact ? 34.0 : 38.0) * scale;
     const CGFloat menuW = MIN(112.0 * scale, (leftW - 14.0 * scale - menuGap * 3.0) / 4.0);
     const CGFloat menuTop = _playButton.hidden ? playY : CGRectGetMaxY(_playButton.frame) + 12.0 * scale;
-    NSArray<UIButton*>* menu = @[_settingsButton, _filesButton, _aboutButton, _bugReportButton];
+    NSArray<UIButton*>* menu = @[_settingsButton, _filesButton, _aboutButton, _bugReportButton,
+                                 _updateButton, _patchStoreButton, _saveButton];
     for (NSUInteger i = 0; i < menu.count; i++) {
-        menu[i].frame = CGRectMake(leftX + (menuW + menuGap) * i, menuTop, menuW, menuH);
+        // Two rows: settings, files, about, bug; then update, patches, saves.
+        const NSUInteger col = i % 4, row = i / 4;
+        menu[i].frame = CGRectMake(leftX + (menuW + menuGap) * col, menuTop + (menuH + menuGap) * row, menuW, menuH);
         menu[i].titleLabel.font = [UIFont systemFontOfSize:MAX(10.0, 12.0 * scale) weight:UIFontWeightSemibold];
         menu[i].titleLabel.adjustsFontSizeToFitWidth = YES;
         menu[i].titleLabel.minimumScaleFactor = 0.7;
@@ -2396,38 +2399,53 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 // any CON-wrapped archives). Reuses PESDownloadManager. Entries are the patches
 // confirmed to load on device; the 2019/2020 pack is held back until its loader
 // hang is fixed. ---
+// The patch, save and update lists live in the public repository's store/
+// folder, so new entries need no new build. The last good copy of each list is
+// kept, so the store still opens offline.
+static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmith97/pes2018-ios/main/store/";
+
+- (void)fetchStoreList:(NSString*)file then:(void (^)(NSArray<NSDictionary*>* list))done
+{
+    NSString* cacheKey = [@"store_cache_" stringByAppendingString:file];
+    NSURL* url = [NSURL URLWithString:[kStoreBase stringByAppendingString:file]];
+    NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    cfg.timeoutIntervalForRequest = 10.0;
+    [[[NSURLSession sessionWithConfiguration:cfg] dataTaskWithURL:url
+        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+            NSArray* list = nil;
+            const NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse*)response).statusCode : 0;
+            if (data && !error && status == 200) {
+                id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                if ([obj isKindOfClass:NSArray.class]) list = obj;
+                else if ([obj isKindOfClass:NSDictionary.class] && [obj[@"items"] isKindOfClass:NSArray.class]) list = obj[@"items"];
+            }
+            NSMutableArray<NSDictionary*>* clean = [NSMutableArray array];
+            for (id item in list ?: @[]) {
+                if (![item isKindOfClass:NSDictionary.class]) continue;
+                NSDictionary* d = item;
+                const BOOL hasURL = [d[@"url"] isKindOfClass:NSString.class] && [d[@"url"] hasPrefix:@"https://"];
+                const BOOL hasFiles = [d[@"files"] isKindOfClass:NSArray.class] && [d[@"files"] count] > 0;
+                if ([d[@"id"] isKindOfClass:NSString.class] && [d[@"name"] isKindOfClass:NSString.class] && (hasURL || hasFiles))
+                    [clean addObject:d];
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+                if (list) [ud setObject:[NSJSONSerialization dataWithJSONObject:clean options:0 error:nil] forKey:cacheKey];
+                NSArray* out = clean;
+                if (!list) {
+                    NSData* cached = [ud dataForKey:cacheKey];
+                    id old = cached ? [NSJSONSerialization JSONObjectWithData:cached options:0 error:nil] : nil;
+                    out = [old isKindOfClass:NSArray.class] ? old : @[];
+                }
+                done(out);
+            });
+        }] resume];
+}
+
 - (NSArray<NSDictionary*>*)patchCatalog
 {
-    return @[
-        @{ @"id": @"thai", @"name": @"แพทช์ภาษาไทย",
-           @"desc": @"เมนู ชื่อทีม และข้อความในเกมเป็นภาษาไทย",
-           // GitHub release assets: no download cap or captcha (Pixeldrain answered 403).
-           @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-thai/pes17.zip" },
-        // About 6 GB, one file per download (GitHub names "Version Kits.cpk" as
-        // "Version.Kits.cpk"; each lands under the name DpFileList.bin asks for).
-        @{ @"id": @"dlc1718", @"name": @"แพทช์ DLC 17/18 (สนาม ป้าย ชุด หน้า รองเท้า · 6 GB)",
-           @"desc": @"สนาม ป้ายโฆษณา ชุดแข่ง หน้านักเตะ รองเท้า",
-           @"files": @[
-               @{ @"name": @"DpFileList.bin", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/DpFileList.bin" },
-               @{ @"name": @"dt80_100U_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/dt80_100U_x36.cpk" },
-               @{ @"name": @"dt80_200U_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/dt80_200U_x36.cpk" },
-               @{ @"name": @"dt80_300U_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/dt80_300U_x36.cpk" },
-               @{ @"name": @"Version Adboard.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Adboard.cpk" },
-               @{ @"name": @"Version Boots.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Boots.cpk" },
-               @{ @"name": @"Version Kits.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Kits.cpk" },
-               @{ @"name": @"Version Stadium.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Stadium.cpk" },
-               @{ @"name": @"Version Faces 1.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Faces.1.cpk" },
-               @{ @"name": @"Version Faces 2.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Faces.2.cpk" },
-           ] },
-        // Small club crest / team-logo patch from the Patch-recomp release.
-        @{ @"id": @"team-logos", @"name": @"แพทช์โลโก้ทีม / ตราสโมสร",
-           @"desc": @"เพิ่มตราสโมสรและโลโก้ทีม · 3 ไฟล์ CPK",
-           @"files": @[
-               @{ @"name": @"dt10_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Patch-recomp/dt10_x36.cpk" },
-               @{ @"name": @"dt15_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Patch-recomp/dt15_x36.cpk" },
-               @{ @"name": @"dt34_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Patch-recomp/dt34_x36.cpk" },
-           ] },
-    ];
+    return _storePatches ?: @[];
 }
 
 - (void)patchAlert:(NSString*)title message:(NSString*)msg
@@ -2543,6 +2561,15 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
         [self patchAlert:@"กำลังดาวน์โหลดอื่นอยู่" message:@"รอให้การดาวน์โหลด/ติดตั้งที่ค้างอยู่เสร็จก่อนนะครับ"];
         return;
     }
+    [self fetchStoreList:@"patches.json" then:^(NSArray<NSDictionary*>* list) {
+        self->_storePatches = list;
+        [self presentPatchStore];
+    }];
+}
+
+- (void)presentPatchStore
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
     // Full-screen catalogue: long Thai patch names wrap instead of being cut off
     // by the narrow UIAlertController action sheet.
     UIViewController* page = [UIViewController new];
@@ -2596,6 +2623,12 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
         }] forControlEvents:UIControlEventTouchUpInside];
         [rows addArrangedSubview:button]; [button.heightAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
     }
+    if ([self patchCatalog].count == 0) {
+        UILabel* none = [UILabel new]; none.numberOfLines = 0;
+        none.text = @"ยังไม่มีแพทช์สำหรับ PES 2018 ในคลังตอนนี้\nระหว่างนี้ลงแพทช์เองได้ที่ ไฟล์เกม › นำเข้า MOD / PATCH";
+        none.textColor = [UIColor colorWithWhite:0.78 alpha:1]; none.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+        [rows addArrangedSubview:none];
+    }
     UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
     [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     close.backgroundColor = [UIColor colorWithRed:0.45 green:0.06 blue:0.08 alpha:1]; close.layer.cornerRadius = 11;
@@ -2608,6 +2641,15 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 }
 
 - (void)showSaveStore
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    [self fetchStoreList:@"saves.json" then:^(NSArray<NSDictionary*>* list) {
+        self->_storeSaves = list;
+        [self presentSaveStore];
+    }];
+}
+
+- (void)presentSaveStore
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
     if (g_started.load()) {
@@ -2633,30 +2675,33 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     UILabel* title = [UILabel new]; title.text = @"ดาวน์โหลด / ติดตั้งไฟล์เซฟ";
     title.textColor = UIColor.whiteColor; title.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
     [root addArrangedSubview:title];
-    UILabel* detail = [UILabel new]; detail.text = @"ไฟล์เซฟ Option File สำหรับ PES 2017 จะติดตั้งลงโฟลเดอร์ saves อัตโนมัติ";
+    UILabel* detail = [UILabel new]; detail.text = @"ไฟล์เซฟ / Option File สำหรับ PES 2018 จะติดตั้งลงโฟลเดอร์ saves อัตโนมัติ";
     detail.textColor = [UIColor colorWithWhite:0.78 alpha:1]; detail.font = [UIFont systemFontOfSize:14];
     detail.numberOfLines = 0; [root addArrangedSubview:detail];
-    UIButton* download = [UIButton buttonWithType:UIButtonTypeSystem];
-    download.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    download.contentEdgeInsets = UIEdgeInsetsMake(16, 16, 16, 16); download.titleLabel.numberOfLines = 0;
-    download.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-    [download setTitle:@"⬇  ดาวน์โหลดเซฟ / Option File\nEDIT00000000 · 5.2 MB\nดาวน์โหลดแล้วติดตั้งให้อัตโนมัติ" forState:UIControlStateNormal];
-    [download setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    download.backgroundColor = [UIColor colorWithRed:0.08 green:0.12 blue:0.20 alpha:1]; download.layer.cornerRadius = 13;
-    download.layer.borderWidth = 1; download.layer.borderColor = [UIColor colorWithRed:0.15 green:0.48 blue:0.78 alpha:0.85].CGColor;
-    [download.heightAnchor constraintGreaterThanOrEqualToConstant:92].active = YES;
-    NSDictionary* savePatch = @{
-        @"id": @"save-option-file", @"name": @"เซฟ / Option File (EDIT00000000)",
-        // Keep the original save filename: ImportPatches derives the save slot
-        // from EDIT00000000 and installs the raw file as saves/EDIT00000000/data.bin.
-        @"files": @[
-            @{ @"name": @"EDIT00000000", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Save-PatchDLC/EDIT00000000" }
-        ]
-    };
-    [download addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
-        [page dismissViewControllerAnimated:YES completion:^{ [self startPatchDownload:savePatch]; }];
-    }] forControlEvents:UIControlEventTouchUpInside];
-    [root addArrangedSubview:download];
+    for (NSDictionary* savePatch in _storeSaves ?: @[]) {
+        UIButton* download = [UIButton buttonWithType:UIButtonTypeSystem];
+        download.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        download.contentEdgeInsets = UIEdgeInsetsMake(16, 16, 16, 16); download.titleLabel.numberOfLines = 0;
+        download.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+        [download setTitle:[NSString stringWithFormat:@"⬇  %@\n%@", savePatch[@"name"],
+            [savePatch[@"desc"] isKindOfClass:NSString.class] ? savePatch[@"desc"] : @"ดาวน์โหลดแล้วติดตั้งให้อัตโนมัติ"] forState:UIControlStateNormal];
+        [download setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        download.backgroundColor = [UIColor colorWithRed:0.08 green:0.12 blue:0.20 alpha:1]; download.layer.cornerRadius = 13;
+        download.layer.borderWidth = 1; download.layer.borderColor = [UIColor colorWithRed:0.15 green:0.48 blue:0.78 alpha:0.85].CGColor;
+        [download.heightAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
+        // Keep the original save file name (e.g. EDIT00000000): ImportPatches derives
+        // the save slot from it and installs a raw file as saves/<name>/data.bin.
+        [download addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+            [page dismissViewControllerAnimated:YES completion:^{ [self startPatchDownload:savePatch]; }];
+        }] forControlEvents:UIControlEventTouchUpInside];
+        [root addArrangedSubview:download];
+    }
+    if (!_storeSaves.count) {
+        UILabel* none = [UILabel new]; none.numberOfLines = 0;
+        none.text = @"ยังไม่มีไฟล์เซฟ PES 2018 ในคลังตอนนี้ · เลือกไฟล์เซฟของคุณเองได้ด้านล่าง";
+        none.textColor = [UIColor colorWithWhite:0.78 alpha:1]; none.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+        [root addArrangedSubview:none];
+    }
     UIButton* local = [UIButton buttonWithType:UIButtonTypeSystem];
     [local setTitle:@"เลือกไฟล์เซฟจากแอป Files" forState:UIControlStateNormal];
     [local setTitleColor:UIColor.whiteColor forState:UIControlStateNormal]; local.backgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
@@ -3937,7 +3982,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(launcherMusicSettingChanged)
                                                name:NSUserDefaultsDidChangeNotification object:nil];
     [self startWhenFilesAreThere];
-    // [self checkForUpdateOnce];   // reads the PES 2017 update manifest
+    [self checkForUpdateOnce];
 }
 
 // ---- in-app update check ---------------------------------------------------------
@@ -4015,7 +4060,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     _updateChecking = true;
     [self showUpdateCheckingNotice:YES];
     NSURL* manifest = [NSURL URLWithString:
-        @"https://raw.githubusercontent.com/jamesmith97/pes17-th-releases/main/updates.json"];
+        [kStoreBase stringByAppendingString:@"updates.json"]];
     if (!manifest) {
         _updateChecking = false;
         [self showUpdateCheckingNotice:NO];
