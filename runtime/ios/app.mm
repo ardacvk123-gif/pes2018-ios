@@ -432,7 +432,7 @@ namespace
                                @"manual_pass": @NO, @"full_pad": @YES, @"haptics": @YES, @"pad_player2": @NO,
                                @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
                                @"msaa": @YES, @"aniso": @"16", @"fsr_sharpness": @"0.2", @"colour": @"natural",
-                               @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @YES, @"fps_top_right": @NO, @"hud_fps_size": @13, @"hud_thermal_thickness": @5,
+                               @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @YES, @"show_ball": @YES, @"fps_top_right": @NO, @"hud_fps_size": @13, @"hud_thermal_thickness": @5,
                                @"hud_scale": @"0.75", @"hud_alpha": @"0.7",
                                @"opacity": @"0.8", @"set_piece_button": @YES, @"pause_on_leave": @YES,
                                @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES, @"launcher_music": @YES, @"quality_preset": @"medium",
@@ -3026,7 +3026,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
          @"• แผงสถานะเกม: ไฟล์เกม เซฟ ความละเอียด จอย กุญแจ\n"
          @"• นำเข้า MOD / PATCH และหน้าตั้งค่าสำหรับ iOS\n"
          @"• ไอคอนและชื่อ PES 2018 ทั้งแอป\n"
-         @"• ปุ่มลูกบอลลอย ⚽ เปิด/ปิด HUD และปรับความทึบ\n"
+         @"• ปุ่มลูกบอลลอย ⚽ เปิด/ปิด HUD และปรับความทึบ (ปิดลูกบอลได้ในตั้งค่า)\n"
          @"• HUD: FPS แรม อุณหภูมิ แบตเตอรี่ และเวลา\n"
          @"• ต่อจอทีวีผ่าน HDMI (มือถือเป็นจอย)\n"
          @"• เพลงพื้นหลังหน้า Launcher (Documents/Music)\n"
@@ -3455,6 +3455,8 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
             @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"show_ball", @"title":@"ปุ่มลูกบอลลอย ⚽", @"options":@[
+                @{@"title":@"เปิด · แสดงระหว่างเล่น", @"value":@YES}, @{@"title":@"ปิด · ซ่อนลูกบอล", @"value":@NO}]},
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
                 @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]},
             @{@"key":@"hud_fps_size", @"title":@"ขนาดตัวอักษร FPS", @"options":@[
@@ -3697,6 +3699,8 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
             @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
+            @{@"key":@"show_ball", @"title":@"ปุ่มลูกบอลลอย ⚽", @"options":@[
+                @{@"title":@"เปิด · แสดงระหว่างเล่น", @"value":@YES}, @{@"title":@"ปิด · ซ่อนลูกบอล", @"value":@NO}]},
             @{@"key":@"fps_top_right", @"title":@"ตำแหน่งตัวเลข FPS", @"options":@[
                 @{@"title":@"มุมซ้ายบน", @"value":@NO}, @{@"title":@"มุมขวาบน", @"value":@YES}]},
             @{@"key":@"hud_fps_size", @"title":@"ขนาดตัวอักษร FPS", @"options":@[
@@ -4456,7 +4460,8 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     if (_thermalHUD) _thermalHUD.hidden = !(g_started.load() && [NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"]);
     // The floating ball rides along during a running match and sits on top.
     if (_ball) {
-        const BOOL showBall = g_started.load() && _playRequested && _statusGone;
+        const BOOL showBall = g_started.load() && _playRequested && _statusGone &&
+                              [NSUserDefaults.standardUserDefaults boolForKey:@"show_ball"];
         if (_ball.hidden != !showBall) _ball.hidden = !showBall;
         // Only reorder the view on the hidden->shown change, not every frame:
         // a per-frame bringSubviewToFront dirties the layer tree 60x/s and makes
