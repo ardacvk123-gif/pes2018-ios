@@ -23,6 +23,7 @@
 #include "../apu/audio.h"
 #include "../gpu/vulkan/renderer.h"
 #include "../install/install.h"
+#include "../../launcher/disc.h"
 #include "../install/crypto.h"
 #include "../install/patches.h"
 #include "../log.h"
@@ -190,10 +191,13 @@ namespace
             for (NSString* name in names)
             {
                 NSString* lower = name.lowercaseString;
-                if (![lower hasSuffix:@".iso"] && ![lower hasSuffix:@".xiso"])
+                NSString* candidate = [folderPath stringByAppendingPathComponent:name];
+                std::vector<std::filesystem::path> pieces;
+                const bool splitImage = install::SplitImageParts(
+                    std::filesystem::path(candidate.fileSystemRepresentation), pieces);
+                if (![lower hasSuffix:@".iso"] && ![lower hasSuffix:@".xiso"] && !splitImage)
                     continue;
 
-                NSString* candidate = [folderPath stringByAppendingPathComponent:name];
                 NSDictionary* attributes = [fm attributesOfItemAtPath:candidate error:nil];
                 if (![attributes[NSFileType] isEqualToString:NSFileTypeRegular])
                     continue;
@@ -1001,7 +1005,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 @end
 
 // ---- the screen -----------------------------------------------------------------
-@interface PESViewController : UIViewController <UIDocumentPickerDelegate>
+@interface PESViewController : UIViewController <UIDocumentPickerDelegate, UITextFieldDelegate>
 - (void)showLauncherSettingsCategory:(NSString*)category;
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category;
 - (void)startGameDownload:(NSURL*)url;
@@ -1051,6 +1055,10 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     UIButton* _resumeButton;
     UIButton* _cancelButton;
     UIViewController* _settingsController;
+    UIButton* _pickISOButton;       // install page: choose the ISO (or its pieces) in Files
+    UITextField* _linkField;        // install page: the player's own link to their backup
+    UIButton* _linkGoButton;
+    UIButton* _airdropButton;
 }
 
 - (void)loadView
@@ -1197,6 +1205,69 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     statusRows.numberOfLines = 0;
     statusRows.tag = 1720;
     [_downloadPanel addSubview:statusRows];
+
+    // ---- install page (shown until the game is installed) ----
+    _pickISOButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_pickISOButton setTitle:@"📁  เลือก ISO จาก Files" forState:UIControlStateNormal];
+    [_pickISOButton addTarget:self action:@selector(chooseGameImage) forControlEvents:UIControlEventTouchUpInside];
+    [self stylePlayButton:_pickISOButton];
+    [_downloadPanel addSubview:_pickISOButton];
+
+    UILabel* orLabel = [UILabel new];
+    orLabel.text = @"หรือ  ·  ดาวน์โหลดจากลิงก์ของคุณเอง";
+    orLabel.textColor = [UIColor colorWithRed:0.74 green:0.80 blue:0.87 alpha:1];
+    orLabel.tag = 1721;
+    [_downloadPanel addSubview:orLabel];
+
+    _linkField = [UITextField new];
+    _linkField.placeholder = @"วางลิงก์ไฟล์สำรองของคุณ…";
+    _linkField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"วางลิงก์ไฟล์สำรองของคุณ…"
+        attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:1 alpha:0.42]}];
+    _linkField.textColor = UIColor.whiteColor;
+    _linkField.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    _linkField.layer.cornerRadius = 10;
+    _linkField.layer.borderWidth = 1;
+    _linkField.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.2].CGColor;
+    _linkField.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 12, 10)];
+    _linkField.leftViewMode = UITextFieldViewModeAlways;
+    _linkField.keyboardType = UIKeyboardTypeURL;
+    _linkField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    _linkField.autocorrectionType = UITextAutocorrectionTypeNo;
+    _linkField.returnKeyType = UIReturnKeyGo;
+    _linkField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    _linkField.delegate = self;
+    _linkField.text = [NSUserDefaults.standardUserDefaults stringForKey:@"own_game_link"];
+    [_downloadPanel addSubview:_linkField];
+
+    _linkGoButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_linkGoButton setTitle:@"ดาวน์โหลด" forState:UIControlStateNormal];
+    [_linkGoButton setTitleColor:PESLime() forState:UIControlStateNormal];
+    _linkGoButton.backgroundColor = [PESLime() colorWithAlphaComponent:0.15];
+    _linkGoButton.layer.cornerRadius = 10;
+    _linkGoButton.layer.borderWidth = 1;
+    _linkGoButton.layer.borderColor = PESLime().CGColor;
+    [_linkGoButton addTarget:self action:@selector(downloadOwnLink) forControlEvents:UIControlEventTouchUpInside];
+    [_downloadPanel addSubview:_linkGoButton];
+
+    UILabel* linkHint = [UILabel new];
+    linkHint.text = @"ลิงก์ตรง, Google Drive หรือหน้าแชร์ GoFile · ISO ไฟล์เดียว · พักและต่อได้";
+    linkHint.textColor = [UIColor colorWithRed:0.60 green:0.68 blue:0.73 alpha:1];
+    linkHint.adjustsFontSizeToFitWidth = YES;
+    linkHint.minimumScaleFactor = 0.7;
+    linkHint.tag = 1722;
+    [_downloadPanel addSubview:linkHint];
+
+    _airdropButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_airdropButton setTitle:@"💻  โอนจากคอมผ่าน AirDrop / Finder (วิธีทำ)" forState:UIControlStateNormal];
+    [_airdropButton addTarget:self action:@selector(showTransferHelp) forControlEvents:UIControlEventTouchUpInside];
+    [self styleGlassButton:_airdropButton];
+    [_downloadPanel addSubview:_airdropButton];
+
+    // The install steps, on the left in PLAY's place until the game is installed.
+    UILabel* steps = [UILabel new];
+    steps.numberOfLines = 0;
+    steps.tag = 1730;
+    [_launcher addSubview:steps];
 
     _status = [[UILabel alloc] initWithFrame:CGRectZero];
     _status.numberOfLines = 1;
@@ -1465,6 +1536,75 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     statusRows.frame = CGRectMake(pad, actionY, innerW, MAX(1.0, controlsY - 40.0 * scale - actionY));
     [self refreshStatusRows:statusRows width:innerW scale:scale];
 
+    // Not installed: the panel is the install page and the left column shows the steps.
+    const BOOL installed = !_playButton.hidden;
+    const BOOL busy = g_installing.load() || g_importingDisc.load() || _downloadManager.isRunning || _downloadManager.isPaused;
+    ((UILabel*)[_downloadPanel viewWithTag:1710]).text = installed ? @"สถานะเกม" : @"เลือกวิธีใส่เกม";
+    _downloadInfo.text = installed ? @"ISO ของคุณเองผ่านแอป Files"
+                                   : @"ISO ไฟล์เดียว หรือไฟล์ที่หั่นเป็นหลายส่วน (เช่น Game18-1…5)";
+    statusRows.hidden = !installed;
+    {
+        UILabel* orLabel = (UILabel*)[_downloadPanel viewWithTag:1721];
+        UILabel* linkHint = (UILabel*)[_downloadPanel viewWithTag:1722];
+        for (UIView* v in @[_pickISOButton, orLabel, _linkField, _linkGoButton, linkHint, _airdropButton])
+        {
+            v.hidden = installed;
+            if ([v isKindOfClass:UIControl.class]) ((UIControl*)v).enabled = !busy;
+            v.alpha = busy ? 0.45 : 1.0;
+        }
+        const CGFloat rowH = (compact ? 34.0 : 40.0) * scale;
+        CGFloat y = actionY;
+        _pickISOButton.frame = CGRectMake(pad, y, innerW, rowH + 6.0 * scale);
+        _pickISOButton.titleLabel.font = [UIFont systemFontOfSize:MAX(12.0, 15.0 * scale) weight:UIFontWeightHeavy];
+        _pickISOButton.layer.cornerRadius = 12.0 * scale;
+        y = CGRectGetMaxY(_pickISOButton.frame) + 8.0 * scale;
+        orLabel.font = [UIFont systemFontOfSize:MAX(9.0, 11.0 * scale) weight:UIFontWeightSemibold];
+        orLabel.frame = CGRectMake(pad, y, innerW, 15.0 * scale);
+        y = CGRectGetMaxY(orLabel.frame) + 5.0 * scale;
+        const CGFloat goW = 84.0 * scale;
+        _linkField.frame = CGRectMake(pad, y, innerW - goW - 7.0 * scale, rowH);
+        _linkField.font = [UIFont systemFontOfSize:MAX(10.0, 12.0 * scale)];
+        _linkGoButton.frame = CGRectMake(pad + innerW - goW, y, goW, rowH);
+        _linkGoButton.titleLabel.font = [UIFont systemFontOfSize:MAX(10.0, 13.0 * scale) weight:UIFontWeightBold];
+        y = CGRectGetMaxY(_linkField.frame) + 4.0 * scale;
+        linkHint.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale)];
+        linkHint.frame = CGRectMake(pad, y, innerW, 14.0 * scale);
+        y = CGRectGetMaxY(linkHint.frame) + 8.0 * scale;
+        _airdropButton.frame = CGRectMake(pad, y, innerW, rowH - 4.0 * scale);
+        _airdropButton.titleLabel.font = [UIFont systemFontOfSize:MAX(9.0, 11.5 * scale) weight:UIFontWeightSemibold];
+        _airdropButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+        _airdropButton.layer.cornerRadius = 10.0 * scale;
+    }
+    UILabel* steps = (UILabel*)[_launcher viewWithTag:1730];
+    steps.hidden = installed;
+    if (!installed)
+    {
+        const CGFloat stepsTop = CGRectGetMaxY(((UILabel*)[_launcher viewWithTag:1702]).frame) + 18.0 * scale;
+        steps.frame = CGRectMake(CGRectGetMinX(_playButton.frame), stepsTop, CGRectGetWidth(_playButton.frame) * 1.3,
+                                 MAX(1.0, CGRectGetMinY(_settingsButton.frame) - stepsTop - 8.0 * scale));
+        const BOOL found = !FindDiscImage().empty();
+        const int active = g_installing.load() ? 3 : (found || g_importingDisc.load()) ? 2 : 1;
+        NSArray<NSString*>* names = @[@"ได้รับไฟล์เกม", @"ตรวจรุ่น default.xex", @"แตกไฟล์เกม", @"พร้อมเล่น"];
+        NSMutableAttributedString* text = [NSMutableAttributedString new];
+        NSMutableParagraphStyle* para = [NSMutableParagraphStyle new];
+        para.paragraphSpacing = 8.0 * scale;
+        UIFont* font = [UIFont systemFontOfSize:MAX(11.0, 13.5 * scale) weight:UIFontWeightSemibold];
+        for (NSUInteger i = 0; i < names.count; i++)
+        {
+            const int n = int(i) + 1;
+            const BOOL done = n < active, now = n == active;
+            NSString* mark = done ? @"✓" : now ? @"●" : @"○";
+            if (text.length) [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]];
+            [text appendAttributedString:[[NSAttributedString alloc]
+                initWithString:[NSString stringWithFormat:@"%@  %d. %@", mark, n, names[i]]
+                attributes:@{NSFontAttributeName: font,
+                             NSForegroundColorAttributeName: (done || now) ? (done ? PESLime() : UIColor.whiteColor)
+                                                                          : [UIColor colorWithWhite:1 alpha:0.45]}]];
+        }
+        [text addAttribute:NSParagraphStyleAttributeName value:para range:NSMakeRange(0, text.length)];
+        steps.attributedText = text;
+    }
+
     _chooseISO.frame = CGRectZero;
     _modsButton.frame = CGRectZero;
 }
@@ -1514,6 +1654,38 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     }
     [text addAttribute:NSParagraphStyleAttributeName value:para range:NSMakeRange(0, text.length)];
     label.attributedText = text;
+}
+
+- (void)downloadOwnLink
+{
+    [_linkField resignFirstResponder];
+    NSString* text = [_linkField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSURL* url = text.length ? [NSURL URLWithString:text] : nil;
+    if (!url || ![url.scheme.lowercaseString isEqualToString:@"https"]) {
+        _status.text = @"ใส่ลิงก์ที่ขึ้นต้นด้วย https:// ของไฟล์สำรองของคุณ";
+        _status.hidden = NO;
+        return;
+    }
+    [NSUserDefaults.standardUserDefaults setObject:text forKey:@"own_game_link"];
+    [self openDownloadPopup:url];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField*)textField
+{
+    if (textField == _linkField) [self downloadOwnLink];
+    return NO;
+}
+
+- (void)showTransferHelp
+{
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"โอนไฟล์เกมจากคอม"
+        message:@"Mac: เปิด Finder เลือก iPhone → แท็บ Files → ลากไฟล์ ISO (หรือ Game18-1…5 ทุกส่วน) ไปวางในโฟลเดอร์ PES2018\n\n"
+                @"AirDrop: ส่งไฟล์มาที่ iPhone แล้วเลือกบันทึกลง Files → On My iPhone → PES2018\n\n"
+                @"Windows: ใช้แอป Apple Devices / iTunes → File Sharing → PES2018\n\n"
+                @"เสร็จแล้วเปิดแอปใหม่ แอปจะเจอไฟล์และติดตั้งให้เอง"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"เข้าใจแล้ว" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)styleGlassButton:(UIButton*)button
@@ -2456,7 +2628,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
         initWithDocumentTypes:@[@"public.iso-image", @"public.data"]
         inMode:UIDocumentPickerModeImport];
     picker.delegate = self;
-    picker.allowsMultipleSelection = NO;
+    picker.allowsMultipleSelection = YES;   // the pieces of a split image are picked together
     [self presentViewController:picker animated:YES completion:nil];
 }
 
@@ -2486,6 +2658,27 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
         return;
     }
     NSURL* source = urls.firstObject;
+    if (urls.count > 1) {
+        // The pieces of a split image: move the imported copies side by side into Downloads
+        // (a rename, not a copy) and install from piece 1. They are read as one image.
+        NSFileManager* fm = NSFileManager.defaultManager;
+        NSString* folder = [NSString stringWithUTF8String:g_downloadsFolder.c_str()];
+        [fm createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+        source = nil;
+        for (NSURL* piece in urls) {
+            NSString* target = [folder stringByAppendingPathComponent:piece.lastPathComponent];
+            [fm removeItemAtPath:target error:nil];
+            if (![fm moveItemAtPath:piece.path toPath:target error:nil]) continue;
+            std::vector<std::filesystem::path> pieces;
+            if (install::SplitImageParts(std::filesystem::path(target.fileSystemRepresentation), pieces))
+                source = [NSURL fileURLWithPath:target];
+        }
+        if (!source) {
+            _status.text = @"ไฟล์ที่เลือกไม่ครบชุด: ต้องมีส่วนที่ 1 และทุกส่วนเรียงเลขต่อกัน";
+            _status.hidden = NO;
+            return;
+        }
+    }
     if (!source || g_importingDisc.exchange(true)) return;
     _playRequested = false; // importing a disc installs it; PLAY GAME starts it later
     g_installFailed.store(false);

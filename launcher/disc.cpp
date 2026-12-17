@@ -49,6 +49,71 @@ namespace
         uint64_t size_ = 0;
     };
 
+    // Several files read as one: the pieces of a split disc image, back to back.
+    class SplitAccess final : public install::RandomAccess
+    {
+    public:
+        bool Open(const std::vector<fs::path>& parts, std::string& error)
+        {
+            uint64_t start = 0;
+            for (const fs::path& path : parts)
+            {
+                auto piece = std::make_unique<FileAccess>();
+                if (!piece->Open(path, error)) return false;
+                starts_.push_back(start);
+                start += piece->Size();
+                pieces_.push_back(std::move(piece));
+            }
+            size_ = start;
+            return !pieces_.empty();
+        }
+        uint64_t Size() const override { return size_; }
+        bool ReadAt(uint64_t at, void* out, size_t size) override
+        {
+            if (at > size_ || size > size_ - at) return false;
+            auto* bytes = static_cast<uint8_t*>(out);
+            size_t i = std::upper_bound(starts_.begin(), starts_.end(), at) - starts_.begin() - 1;
+            while (size > 0)
+            {
+                const uint64_t inPiece = at - starts_[i];
+                const size_t n = size_t(std::min<uint64_t>(size, pieces_[i]->Size() - inPiece));
+                if (!pieces_[i]->ReadAt(inPiece, bytes, n)) return false;
+                bytes += n; at += n; size -= n; i++;
+            }
+            return true;
+        }
+
+    private:
+        std::vector<std::unique_ptr<FileAccess>> pieces_;
+        std::vector<uint64_t> starts_;
+        uint64_t size_ = 0;
+    };
+
+    // Splits a piece's name into what comes before its number, the number, and what follows:
+    // "Game18-3.bcut" -> ("Game18-", 3, ".bcut"), "x.iso.002" -> ("x.iso.", 2, ""),
+    // "x.part1.rar" is not a piece (an archive, not raw bytes) and gives false.
+    bool PieceName(const std::string& name, std::string& before, int& number, size_t& digits, std::string& after)
+    {
+        size_t end = name.size();
+        const size_t dot = name.rfind('.');
+        if (dot != std::string::npos && dot > 0 && !std::isdigit((unsigned char)name[dot + 1]))
+        {
+            after = name.substr(dot);
+            std::string lower = after;
+            for (char& c : lower) c = char(std::tolower((unsigned char)c));
+            if (lower == ".rar" || lower == ".zip" || lower == ".7z") return false;
+            end = dot;
+        }
+        else after.clear();
+        size_t start = end;
+        while (start > 0 && std::isdigit((unsigned char)name[start - 1])) start--;
+        digits = end - start;
+        if (digits == 0 || digits > 3 || start == 0) return false;
+        before = name.substr(0, start);
+        number = std::stoi(name.substr(start, digits));
+        return true;
+    }
+
     install::RemoteOpener g_remoteOpener = nullptr;
 
     class Image final : public install::Source
@@ -333,6 +398,27 @@ bool install::Source::ReadAll(const File& file, std::vector<uint8_t>& out)
 
 void install::SetRemoteOpener(RemoteOpener opener) { g_remoteOpener = opener; }
 
+bool install::SplitImageParts(const fs::path& first, std::vector<fs::path>& parts)
+{
+    parts.clear();
+    std::string before, after;
+    int number = 0;
+    size_t digits = 0;
+    if (!PieceName(Utf8(first.filename()), before, number, digits, after) || number != 1) return false;
+    std::error_code ec;
+    for (int n = 1; n < 1000; n++)
+    {
+        // The same width as piece 1 (001, 002, ...), or plain numbers past it (Game18-10).
+        std::string num = std::to_string(n);
+        if (num.size() < digits) num.insert(0, digits - num.size(), '0');
+        const fs::path piece = first.parent_path() / FromUtf8(before + num + after);
+        if (!fs::is_regular_file(piece, ec)) break;
+        parts.push_back(piece);
+    }
+    if (parts.size() < 2) { parts.clear(); return false; }
+    return true;
+}
+
 std::unique_ptr<install::Source> install::Source::Open(const fs::path& path, std::string& error)
 {
     const std::string name = Utf8(path);
@@ -353,6 +439,15 @@ std::unique_ptr<install::Source> install::Source::Open(const fs::path& path, std
         return folder;
     }
     if (!fs::is_regular_file(path, ec)) { error = Utf8(path) + " is neither a disc image nor a folder"; return nullptr; }
+    std::vector<fs::path> parts;
+    if (SplitImageParts(path, parts))
+    {
+        auto split = std::make_unique<SplitAccess>();
+        if (!split->Open(parts, error)) return nullptr;
+        auto image = std::make_unique<Image>();
+        if (!image->Open(std::move(split), error)) return nullptr;
+        return image;
+    }
     auto file = std::make_unique<FileAccess>();
     if (!file->Open(path, error)) return nullptr;
     auto image = std::make_unique<Image>();

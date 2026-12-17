@@ -39,6 +39,11 @@ namespace install
     using RemoteOpener = std::unique_ptr<RandomAccess> (*)(const std::string& name, std::string& error);
     void SetRemoteOpener(RemoteOpener opener);
 
+    // A disc image cut into numbered pieces (Game18-1 ... Game18-5, x.iso.001 ..., x.part1 ...):
+    // true, with every piece in order, when `first` is piece 1 of two or more whose numbers run
+    // without a gap. The pieces are read as one image; they are never joined on disk.
+    bool SplitImageParts(const std::filesystem::path& first, std::vector<std::filesystem::path>& parts);
+
     class Source
     {
     public:
