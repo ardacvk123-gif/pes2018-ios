@@ -1400,6 +1400,7 @@ static void PESStyleClose(UIButton* b)
     bool _keyTimeChecked;    // set for the one PLAY that follows a passed network-time check
     bool _pickingSaves;     // the document picker is choosing save / option files
     UIButton* _saveButton;  // "install save file" button on the launcher
+    UIButton* _keyButton;   // key manager (JPCPhone.key details)
     UIButton* _filesButton;
     PESDownloadManager* _downloadManager;
     UIButton* _downloadControlsButton;
@@ -1498,11 +1499,10 @@ static void PESStyleClose(UIButton* b)
 
     UILabel* credit = [[UILabel alloc] initWithFrame:CGRectZero];
     credit.text = @"by JPCPhone";
-    credit.textColor = [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:0.95];
+    credit.textColor = PESLime();
     credit.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
-    credit.textAlignment = NSTextAlignmentRight;
+    credit.textAlignment = NSTextAlignmentLeft;
     credit.tag = 1706;
-    credit.hidden = YES;   // PES 2018 layout has no credit line
     [_launcher addSubview:credit];
 
     // Memory-unlock status: whether the re-signed app kept the increased-memory
@@ -1557,6 +1557,12 @@ static void PESStyleClose(UIButton* b)
     [_saveButton addTarget:self action:@selector(showSaveStore) forControlEvents:UIControlEventTouchUpInside];
     [self styleGlassButton:_saveButton];
     [_launcher addSubview:_saveButton];
+
+    _keyButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_keyButton setTitle:@"🔑  กุญแจ" forState:UIControlStateNormal];
+    [_keyButton addTarget:self action:@selector(showKeyManager) forControlEvents:UIControlEventTouchUpInside];
+    [self styleGlassButton:_keyButton];
+    [_launcher addSubview:_keyButton];
 
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_playButton setTitle:@"▶  เล่นเกม" forState:UIControlStateNormal];
@@ -1929,6 +1935,12 @@ static void PESStyleClose(UIButton* b)
     UILabel* version = (UILabel*)[_launcher viewWithTag:1703];
     version.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightMedium];
     version.frame = CGRectMake(leftX, h - edgeBottom - 18.0 * scale, leftW, 16.0 * scale);
+    // "by JPCPhone" right after the version line, in the accent colour.
+    UILabel* credit = (UILabel*)[_launcher viewWithTag:1706];
+    credit.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightBold];
+    const CGFloat versionW = MIN(leftW, ceil([version sizeThatFits:CGSizeMake(leftW, 16.0 * scale)].width));
+    credit.frame = CGRectMake(leftX + versionW + 8.0 * scale, version.frame.origin.y,
+                              MAX(0.0, leftW - versionW - 8.0 * scale), 16.0 * scale);
 
     const CGFloat playW = MIN(250.0 * scale, leftW * 0.62);
     const CGFloat playH = (compact ? 46.0 : 54.0) * scale;
@@ -1943,9 +1955,9 @@ static void PESStyleClose(UIButton* b)
     const CGFloat menuW = MIN(112.0 * scale, (leftW - 14.0 * scale - menuGap * 3.0) / 4.0);
     const CGFloat menuTop = _playButton.hidden ? playY : CGRectGetMaxY(_playButton.frame) + 12.0 * scale;
     NSArray<UIButton*>* menu = @[_settingsButton, _filesButton, _aboutButton, _bugReportButton,
-                                 _updateButton, _patchStoreButton, _saveButton];
+                                 _updateButton, _patchStoreButton, _saveButton, _keyButton];
     for (NSUInteger i = 0; i < menu.count; i++) {
-        // Two rows: settings, files, about, bug; then update, patches, saves.
+        // Two rows: settings, files, about, bug; then update, patches, saves, key.
         const NSUInteger col = i % 4, row = i / 4;
         menu[i].frame = CGRectMake(leftX + (menuW + menuGap) * col, menuTop + (menuH + menuGap) * row, menuW, menuH);
         menu[i].titleLabel.font = [UIFont systemFontOfSize:MAX(10.0, 12.0 * scale) weight:UIFontWeightSemibold];
@@ -3012,7 +3024,8 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     // What's new, newest first. Add a line here with every feature or fix
     // players can notice, under the version it ships in.
     NSString* message =
-        @"PES2018 Launcher v1.0.0 (Thai) · Native iOS Port\n\n"
+        @"PES2018 Launcher v1.0.0 (Thai) · Native iOS Port\n"
+         @"by JPCPhone\n\n"
          @"v1.0.0 · ฟีเจอร์\n"
          @"• พอร์ต PES 2018 (Xbox 360) ให้รันบน iOS แบบ Native\n"
          @"• หน้า Launcher ใหม่ ธีมสนามกลางคืน ภาษาไทย\n"
@@ -3031,7 +3044,9 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
          @"• เพลงพื้นหลังหน้า Launcher (Documents/Music)\n"
          @"• ป้ายบอกสถานะแรม (ปลดแรมแล้วหรือยัง)\n"
          @"• แตกไฟล์แพทช์ .zip / แพ็กใหญ่อัตโนมัติ และ skip.txt\n"
-         @"• ปุ่มอัพเดท คลังแพทช์ และคลังเซฟ (รายการอัพเดทจากเน็ต)\n\n"
+         @"• ปุ่มอัพเดท คลังแพทช์ และคลังเซฟ (รายการอัพเดทจากเน็ต)\n"
+         @"• เมนูจัดการกุญแจ 🔑 ดูชื่อเจ้าของ วันหมดอายุ และจำนวนวันที่เหลือ\n"
+         @"• เครดิต by JPCPhone ที่หน้า Launcher\n\n"
          @"v1.0.0 · แก้ไข\n"
          @"• แก้ภาพกระพริบหลังปิดเมนูตั้งค่า\n"
          @"• เมนูเปิด/ปิดแบบค่อยๆ จางลื่นๆ ไม่สไลด์กระตุก\n"
@@ -3903,6 +3918,90 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:close];
     [self presentViewController:page animated:!_swappingPage completion:nil];
+}
+
+// The key manager: who the key is for, when it runs out and how many days are left,
+// judged by network time when the key expires (device clock when offline).
+- (void)showKeyManager
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    NSString* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSString* path = nil, * holder = nil, * why = nil, * expires = nil;
+    for (NSString* p in PESKeyCandidates()) {
+        NSString* h = nil, * e = nil, * w = nil;
+        if (PESCheckKeyFileAt(p, &h, &w, NSDate.distantPast, &e)) { path = p; holder = h; expires = e; break; }
+        if (!why || [why hasPrefix:@"ไม่พบ"]) why = w;
+    }
+    if (!path) {   // nothing usable on the phone
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"🔑 จัดการกุญแจ"
+            message:[NSString stringWithFormat:@"%@\n\nใส่ไฟล์ JPCPhone.key หรือวางโค้ด PES18- ที่ได้รับจาก JPCPhone", why ?: @"ไม่พบไฟล์กุญแจ"]
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"วางโค้ดกุญแจ" style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction*) { [self pasteKeyCode]; }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"เลือกไฟล์กุญแจ" style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction*) { [self chooseKey]; }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    NSString* place = [path hasPrefix:docs] ? [@"ใน Files › PES2018" stringByAppendingString:
+        [[path substringFromIndex:docs.length] stringByDeletingLastPathComponent]] : path;
+    void (^show)(NSDate*) = ^(NSDate* netNow) {
+        if (self.presentedViewController) return;
+        NSDate* now = netNow ?: [NSDate date];
+        NSString* expiryLine = @"ไม่มีวันหมดอายุ ♾️";
+        NSString* daysLine = @"ใช้ได้ตลอด";
+        BOOL ok = YES;
+        if (![expires isEqualToString:@"never"]) {
+            NSDateFormatter* f = [NSDateFormatter new];
+            f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+            f.calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+            f.dateFormat = @"yyyy-MM-dd";
+            NSDate* end = [[f dateFromString:expires] dateByAddingTimeInterval:86400];   // usable all of that day
+            NSDateFormatter* th = [NSDateFormatter new];
+            th.locale = [NSLocale localeWithLocaleIdentifier:@"th_TH"];
+            th.calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierBuddhist];
+            th.dateFormat = @"d MMMM yyyy";
+            expiryLine = [NSString stringWithFormat:@"%@ (%@)", [th stringFromDate:[f dateFromString:expires]], expires];
+            const double left = end ? [end timeIntervalSinceDate:now] : -1;
+            ok = left > 0;
+            if (!ok) daysLine = @"หมดอายุแล้ว ❌";
+            else if (left < 86400) daysLine = @"วันนี้เป็นวันสุดท้าย ⚠️";
+            else daysLine = [NSString stringWithFormat:@"เหลืออีก %ld วัน%@", (long)ceil(left / 86400.0),
+                             left < 7 * 86400 ? @" ⚠️" : @""];
+        }
+        NSString* message = [NSString stringWithFormat:
+            @"สถานะ: %@\nเจ้าของ: %@\nหมดอายุ: %@\nวันใช้งาน: %@\nเวลาที่ใช้ตรวจ: %@\nที่เก็บไฟล์: %@\n\nกุญแจออกโดย JPCPhone",
+            ok ? @"✓ ใช้งานได้" : @"✗ ใช้ไม่ได้", holder, expiryLine, daysLine,
+            netNow ? @"เวลาอินเทอร์เน็ต" : @"นาฬิกาเครื่อง (ออฟไลน์)", place];
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"🔑 จัดการกุญแจ"
+            message:message preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"วางโค้ดกุญแจใหม่" style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction*) { [self pasteKeyCode]; }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"เลือกไฟล์กุญแจใหม่" style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction*) { [self chooseKey]; }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"ลบกุญแจออกจากเครื่อง" style:UIAlertActionStyleDestructive
+            handler:^(UIAlertAction*) { [self confirmDeleteKey]; }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    };
+    if ([expires isEqualToString:@"never"]) show(nil);
+    else PESNetworkTime(show);
+}
+
+- (void)confirmDeleteKey
+{
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"ลบกุญแจ?"
+        message:@"ไฟล์ JPCPhone.key จะถูกลบออกจากเครื่อง ต้องใส่กุญแจใหม่ถึงจะเล่นเกมได้"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ลบ" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
+        for (NSString* p in PESKeyCandidates()) [NSFileManager.defaultManager removeItemAtPath:p error:nil];
+        self->_status.text = @"🔑 ลบกุญแจแล้ว";
+        self->_status.hidden = NO;
+        [self relayoutSmoothly];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 // PLAY needs JPCPhone.key (license.h). Without a good one, say why and offer to add it.
