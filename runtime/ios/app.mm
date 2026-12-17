@@ -725,6 +725,16 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 // ---- the view the game draws into ---------------------------------------------
 // The PES 2018 launcher accent colour (#C6FF3D).
 static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.239 alpha:1]; }
+// One theme for every page: the launcher's night pitch, glass cards, lime accents.
+static UIColor* PESThemeBG() { return [UIColor colorWithRed:0.030 green:0.070 blue:0.052 alpha:1]; }
+static UIColor* PESCardBG() { return [UIColor colorWithWhite:1 alpha:0.07]; }
+static UIColor* PESCardBorder() { return [PESLime() colorWithAlphaComponent:0.40]; }
+static void PESStyleClose(UIButton* b)
+{
+    b.backgroundColor = [UIColor colorWithWhite:1 alpha:0.10];
+    b.layer.borderWidth = 1; b.layer.borderColor = [PESLime() colorWithAlphaComponent:0.55].CGColor;
+    [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+}
 
 @interface PESGameView : UIView
 @property (nonatomic, assign) BOOL onExternal;   // this view is the TV's, not the phone's
@@ -785,7 +795,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 @implementation PESDownloadWebViewController
 - (void)loadView {
     UIView* root = [UIView new];
-    root.backgroundColor = [UIColor colorWithRed:0.025 green:0.035 blue:0.065 alpha:1];
+    root.backgroundColor = PESThemeBG();
     self.view = root;
     WKWebViewConfiguration* config = [WKWebViewConfiguration new];
     self.webView = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
@@ -1251,7 +1261,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 - (UISlider*)sliderValue:(CGFloat)v action:(SEL)sel {
     UISlider* s = [[UISlider alloc] init];
     s.minimumValue = 0.2f; s.maximumValue = 1.0f; s.value = float(v);
-    s.minimumTrackTintColor = [UIColor colorWithRed:0.35 green:0.78 blue:1.0 alpha:1.0];
+    s.minimumTrackTintColor = PESLime();
     [s addTarget:self action:sel forControlEvents:UIControlEventValueChanged];
     return s;
 }
@@ -1271,7 +1281,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 
     const CGFloat W = 250, H = 230, pad = 14;
     UIView* p = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, H)];
-    p.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.96];
+    p.backgroundColor = [PESThemeBG() colorWithAlphaComponent:0.96];
     p.layer.cornerRadius = 16;
     p.layer.borderWidth = 1;
     p.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.16].CGColor;
@@ -1287,7 +1297,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     [p addSubview:hudL];
     UISwitch* hud = [[UISwitch alloc] init];
     hud.on = [d objectForKey:@"show_fps"] ? [d boolForKey:@"show_fps"] : YES;
-    hud.onTintColor = [UIColor colorWithRed:0.35 green:0.78 blue:1.0 alpha:1.0];
+    hud.onTintColor = PESLime();
     hud.transform = CGAffineTransformMakeScale(0.82, 0.82);
     hud.frame = CGRectMake(W - pad - 52, 38, 52, 30);
     [hud addTarget:self action:@selector(hudChanged:) forControlEvents:UIControlEventValueChanged];
@@ -2273,18 +2283,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 
 - (void)styleLauncherButton:(UIButton*)button primary:(BOOL)primary
 {
-    [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    button.backgroundColor = primary ? [UIColor colorWithRed:0.72 green:0.015 blue:0.045 alpha:0.96]
-                                      : [UIColor colorWithRed:0.035 green:0.025 blue:0.035 alpha:0.94];
-    button.layer.cornerRadius = 13;
-    button.layer.borderWidth = 1.5;
-    button.layer.borderColor = [UIColor colorWithRed:0.95 green:0.10 blue:0.16 alpha:0.95].CGColor;
-    button.layer.shadowColor = UIColor.blackColor.CGColor;
-    button.layer.shadowOpacity = 0.42;
-    button.layer.shadowRadius = 9;
-    button.layer.shadowOffset = CGSizeMake(0, 5);
-    button.titleLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightHeavy];
-    button.adjustsImageWhenHighlighted = NO;
+    if (primary) [self stylePlayButton:button]; else [self styleGlassButton:button];
 }
 
 // --- Launcher background music ----------------------------------------------
@@ -2576,7 +2575,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     page.modalPresentationStyle = UIModalPresentationOverFullScreen;
     page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     page.view.opaque = YES;
-    page.view.backgroundColor = [UIColor colorWithRed:0.025 green:0.035 blue:0.065 alpha:1];
+    page.view.backgroundColor = PESThemeBG();
     UIStackView* root = [UIStackView new];
     root.axis = UILayoutConstraintAxisVertical; root.spacing = 12; root.translatesAutoresizingMaskIntoConstraints = NO;
     [page.view addSubview:root];
@@ -2614,9 +2613,9 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
         button.titleLabel.numberOfLines = 0; button.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
         button.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
         button.contentEdgeInsets = UIEdgeInsetsMake(14, 16, 14, 16);
-        button.backgroundColor = [UIColor colorWithRed:0.08 green:0.12 blue:0.20 alpha:1];
+        button.backgroundColor = PESCardBG();
         button.layer.cornerRadius = 13; button.layer.borderWidth = 1;
-        button.layer.borderColor = [UIColor colorWithRed:0.15 green:0.48 blue:0.78 alpha:0.85].CGColor;
+        button.layer.borderColor = PESCardBorder().CGColor;
         [button setTitle:text forState:UIControlStateNormal]; [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
         [button addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
             [page dismissViewControllerAnimated:YES completion:^{ [self startPatchDownload:patch]; }];
@@ -2631,7 +2630,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     }
     UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
     [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    close.backgroundColor = [UIColor colorWithRed:0.45 green:0.06 blue:0.08 alpha:1]; close.layer.cornerRadius = 11;
+    PESStyleClose(close); close.layer.cornerRadius = 11;
     [close.heightAnchor constraintEqualToConstant:48].active = YES;
     [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
         [page dismissViewControllerAnimated:YES completion:nil];
@@ -2664,7 +2663,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     page.modalPresentationStyle = UIModalPresentationOverFullScreen;
     page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     page.view.opaque = YES;
-    page.view.backgroundColor = [UIColor colorWithRed:0.025 green:0.035 blue:0.065 alpha:1];
+    page.view.backgroundColor = PESThemeBG();
     UIStackView* root = [UIStackView new]; root.axis = UILayoutConstraintAxisVertical; root.spacing = 12;
     root.translatesAutoresizingMaskIntoConstraints = NO; [page.view addSubview:root];
     [NSLayoutConstraint activateConstraints:@[
@@ -2686,8 +2685,8 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
         [download setTitle:[NSString stringWithFormat:@"⬇  %@\n%@", savePatch[@"name"],
             [savePatch[@"desc"] isKindOfClass:NSString.class] ? savePatch[@"desc"] : @"ดาวน์โหลดแล้วติดตั้งให้อัตโนมัติ"] forState:UIControlStateNormal];
         [download setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        download.backgroundColor = [UIColor colorWithRed:0.08 green:0.12 blue:0.20 alpha:1]; download.layer.cornerRadius = 13;
-        download.layer.borderWidth = 1; download.layer.borderColor = [UIColor colorWithRed:0.15 green:0.48 blue:0.78 alpha:0.85].CGColor;
+        download.backgroundColor = PESCardBG(); download.layer.cornerRadius = 13;
+        download.layer.borderWidth = 1; download.layer.borderColor = PESCardBorder().CGColor;
         [download.heightAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
         // Keep the original save file name (e.g. EDIT00000000): ImportPatches derives
         // the save slot from it and installs a raw file as saves/<name>/data.bin.
@@ -2704,7 +2703,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     }
     UIButton* local = [UIButton buttonWithType:UIButtonTypeSystem];
     [local setTitle:@"เลือกไฟล์เซฟจากแอป Files" forState:UIControlStateNormal];
-    [local setTitleColor:UIColor.whiteColor forState:UIControlStateNormal]; local.backgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
+    [local setTitleColor:UIColor.whiteColor forState:UIControlStateNormal]; local.backgroundColor = PESCardBG(); local.layer.borderWidth = 1; local.layer.borderColor = PESCardBorder().CGColor;
     local.layer.cornerRadius = 11; [local.heightAnchor constraintEqualToConstant:48].active = YES;
     [local addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
         [page dismissViewControllerAnimated:YES completion:^{ [self chooseSaves]; }];
@@ -3036,6 +3035,8 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
          @"v1.0.0 · แก้ไข\n"
          @"• แก้ภาพกระพริบหลังปิดเมนูตั้งค่า\n"
          @"• เมนูเปิด/ปิดแบบค่อยๆ จางลื่นๆ ไม่สไลด์กระตุก\n"
+         @"• ทุกหน้าใช้ธีมเดียวกับ Launcher (สนามกลางคืน + เขียวมะนาว)\n"
+         @"• นำเข้า MOD / PATCH แตกไฟล์ .zip ให้อัตโนมัติ\n"
          @"• แก้ปุ่มดาวน์โหลดสีแดงที่ซ้อนทับแผงสถานะ\n"
          @"• แก้ฟังก์ชันเกม 12 ตัวที่หายไประหว่างแข่ง\n"
          @"• หน้าไฟล์เกมแสดงแค่สรุป และบอกความละเอียดเป็น p";
@@ -3525,7 +3526,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     UIViewController* page = [UIViewController new];
     page.modalPresentationStyle = UIModalPresentationOverFullScreen;
     page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
-    page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    page.view.backgroundColor = PESThemeBG(); page.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     const CGFloat scale = MIN(1.12, MAX(0.86, MIN(self.view.bounds.size.width, self.view.bounds.size.height) / 390.0));
     _settingsController = page;
     UIStackView* root = [UIStackView new];
@@ -3573,7 +3574,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
             UIButton* button = [UIButton buttonWithType:UIButtonTypeSystem];
             button.accessibilityIdentifier = item[@"key"];
             button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-            button.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+            button.backgroundColor = PESCardBG();
             button.layer.cornerRadius = 9;
             button.contentEdgeInsets = UIEdgeInsetsMake(8 * scale, 12, 8 * scale, 12);
             button.titleLabel.numberOfLines = 2;
@@ -3628,7 +3629,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
     [close setTitle:@"ปิด" forState:UIControlStateNormal];
     [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    close.backgroundColor = [UIColor colorWithRed:0.55 green:0.08 blue:0.08 alpha:1];
+    PESStyleClose(close);
     close.layer.cornerRadius = 10;
     [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
         [page dismissViewControllerAnimated:YES completion:nil];
@@ -3736,7 +3737,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     UIViewController* page = [UIViewController new];
     page.modalPresentationStyle = UIModalPresentationOverFullScreen;
     page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
-    page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    page.view.backgroundColor = PESThemeBG(); page.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
     const CGFloat uiScale = MIN(1.12, MAX(0.86, shortSide / 390.0)); _settingsController = page;
     UIStackView* root = [[UIStackView alloc] initWithFrame:CGRectZero];
@@ -3750,7 +3751,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     ]];
     UIButton* back = [UIButton buttonWithType:UIButtonTypeSystem];
     [back setTitle:@"‹  ตั้งค่า" forState:UIControlStateNormal]; back.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    [back setTitleColor:[UIColor colorWithRed:0.25 green:0.62 blue:1 alpha:1] forState:UIControlStateNormal];
+    [back setTitleColor:PESLime() forState:UIControlStateNormal];
     [back addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
         [self swapPage:page to:^{ [self showLauncherSettings]; }];
     }] forControlEvents:UIControlEventTouchUpInside];
@@ -3774,7 +3775,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
         for (NSDictionary* option in item[@"options"]) if (current && [current isEqual:option[@"value"]]) { valueTitle = option[@"title"]; break; }
         UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
         row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        row.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor; row.layer.cornerRadius = 10;
+        row.backgroundColor = PESCardBG(); row.layer.cornerRadius = 10;
         row.contentEdgeInsets = UIEdgeInsetsMake(10 * uiScale, 12 * uiScale, 10 * uiScale, 12 * uiScale);
         [row setTitle:[NSString stringWithFormat:@"%@\n%@", item[@"title"], valueTitle] forState:UIControlStateNormal];
         [row setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
@@ -3838,7 +3839,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     UIViewController* page = [UIViewController new];
     page.modalPresentationStyle = UIModalPresentationOverFullScreen;
     page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
-    page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    page.view.backgroundColor = PESThemeBG(); page.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
     const CGFloat uiScale = MIN(1.12, MAX(0.86, shortSide / 390.0));
     _settingsController = page;
@@ -3854,7 +3855,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     UIButton* back = [UIButton buttonWithType:UIButtonTypeSystem];
     [back setTitle:@"‹  กลับไปหมวดเดิม" forState:UIControlStateNormal];
     back.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    [back setTitleColor:[UIColor colorWithRed:0.25 green:0.62 blue:1 alpha:1] forState:UIControlStateNormal];
+    [back setTitleColor:PESLime() forState:UIControlStateNormal];
     [back addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
         [self swapPage:page to:^{ [self showLauncherSettingsCategory:category]; }];
     }] forControlEvents:UIControlEventTouchUpInside];
@@ -3883,7 +3884,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
         BOOL selected = current && [current isEqual:value];
         UIButton* row = [UIButton buttonWithType:UIButtonTypeSystem];
         row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        row.backgroundColor = selected ? [UIColor colorWithRed:0.08 green:0.30 blue:0.52 alpha:0.65] : [UIColor colorWithWhite:1 alpha:0.07];
+        row.backgroundColor = selected ? [PESLime() colorWithAlphaComponent:0.22] : [UIColor colorWithWhite:1 alpha:0.07];
         row.layer.cornerRadius = 11; row.contentEdgeInsets = UIEdgeInsetsMake(12 * uiScale, 14 * uiScale, 12 * uiScale, 14 * uiScale);
         [row setTitle:[NSString stringWithFormat:@"%@  %@", selected ? @"✓" : @"○", option[@"title"]] forState:UIControlStateNormal];
         [row setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
@@ -4016,10 +4017,10 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
         if (_updateCheckOverlay) return;
         UIView* host = self.view;
         UIView* box = [[UIView alloc] initWithFrame:CGRectZero];
-        box.backgroundColor = [UIColor colorWithRed:0.015 green:0.035 blue:0.075 alpha:0.94];
+        box.backgroundColor = [PESThemeBG() colorWithAlphaComponent:0.95];
         box.layer.cornerRadius = 16;
         box.layer.borderWidth = 1.2;
-        box.layer.borderColor = [UIColor colorWithRed:0.10 green:0.55 blue:0.95 alpha:0.85].CGColor;
+        box.layer.borderColor = PESCardBorder().CGColor;
         box.alpha = 0.0;
 
         UIActivityIndicatorView* spin = [[UIActivityIndicatorView alloc]
@@ -4200,24 +4201,50 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     if (_pickingMods)
     {
         _pickingMods = false;
-        const std::string modsPath = g_modsFolder;
-        MakeFolder(modsPath);
+        // Picked mods go through the same import as the patch store: a .zip or an
+        // Xbox CON package is unpacked into Mods, a plain .cpk is moved there.
+        std::filesystem::path ext = std::filesystem::path(g_modsFolder).parent_path();
+        const std::string inbox = (ext / "PatchInbox").string(), saves = (ext / "saves").string();
+        const std::string mods = g_modsFolder;
+        MakeFolder(inbox); MakeFolder(mods); MakeFolder(saves);
         NSFileManager* fm = NSFileManager.defaultManager;
-        NSUInteger imported = 0;
+        NSUInteger copied = 0;
         for (NSURL* modURL in urls)
         {
             BOOL scoped = [modURL startAccessingSecurityScopedResource];
-            NSString* target = UniqueImportDestination([NSString stringWithUTF8String:modsPath.c_str()],
-                                                          modURL.lastPathComponent);
+            NSString* target = UniqueImportDestination([NSString stringWithUTF8String:inbox.c_str()],
+                                                       modURL.lastPathComponent);
             NSError* copyError = nil;
-            if ([fm copyItemAtURL:modURL toURL:[NSURL fileURLWithPath:target] error:&copyError]) imported++;
+            if ([fm moveItemAtURL:modURL toURL:[NSURL fileURLWithPath:target] error:&copyError] ||
+                [fm copyItemAtURL:modURL toURL:[NSURL fileURLWithPath:target] error:&copyError]) copied++;
             else LOGW("ios: could not import MOD %s: %s", modURL.lastPathComponent.UTF8String,
                      copyError.localizedDescription.UTF8String);
             if (scoped) [modURL stopAccessingSecurityScopedResource];
         }
-        _status.text = [NSString stringWithFormat:@"นำเข้า MOD แล้ว %lu ไฟล์\nเก็บไว้ที่ PES2018/Mods", (unsigned long)imported];
-        _status.hidden = NO;
-        [_game bringSubviewToFront:_status];
+        if (!copied) return;
+        UIAlertController* busy = [UIAlertController alertControllerWithTitle:@"กำลังแตกไฟล์และติดตั้ง MOD…"
+            message:[NSString stringWithFormat:@"%lu ไฟล์ · ไฟล์ใหญ่อาจใช้เวลาสักครู่", (unsigned long)copied]
+            preferredStyle:UIAlertControllerStyleAlert];
+        dispatch_async(dispatch_get_main_queue(), ^{ [self presentViewController:busy animated:YES completion:nil]; });
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            std::string report;
+            install::PatchFolders folders{ inbox, mods, saves };
+            const int imported = install::ImportPatches(folders, report);
+            std::string repairReport;
+            install::RepairModPackages(mods, saves, repairReport);
+            install::MergeDpFileLists(mods, repairReport);
+            LOGI("ios: mod picker imported %d:\n%s%s", imported, report.c_str(), repairReport.c_str());
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [busy dismissViewControllerAnimated:YES completion:^{
+                    if (imported > 0)
+                        [self patchAlert:@"ติดตั้ง MOD / PATCH แล้ว ✓"
+                                 message:@"เก็บไว้ที่ PES2018/Mods · ถ้าเกมเปิดอยู่ให้ปิดแอปสนิทแล้วเปิดใหม่"];
+                    else
+                        [self patchAlert:@"นำเข้าไม่สำเร็จ"
+                                 message:@"ไฟล์ที่เลือกไม่ใช่ MOD / PATCH ที่นำเข้าได้ (.cpk, .zip หรือแพ็กเกจ Xbox)"];
+                }];
+            });
+        });
         return;
     }
     NSURL* source = urls.firstObject;
@@ -4638,6 +4665,15 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
         std::string report;
         int imported = 0;
         NSFileManager* ifm = NSFileManager.defaultManager;
+        // A .zip picked with "import MOD" by an earlier build was copied into Mods
+        // as-is, where the game cannot read it: hand it to the importer now.
+        {
+            NSString* modsDir = [NSString stringWithUTF8String:g_modsFolder.c_str()];
+            for (NSString* name in [ifm contentsOfDirectoryAtPath:modsDir error:nil] ?: @[])
+                if ([name.pathExtension.lowercaseString isEqualToString:@"zip"])
+                    [ifm moveItemAtPath:[modsDir stringByAppendingPathComponent:name]
+                                 toPath:[[NSString stringWithUTF8String:inbox.c_str()] stringByAppendingPathComponent:name] error:nil];
+        }
         for (const std::string& from : { inbox, g_modsFolder + "/Inbox", paths.external + "/patches" })
         {
             if (![ifm fileExistsAtPath:[NSString stringWithUTF8String:from.c_str()]]) continue;
