@@ -91,7 +91,7 @@ namespace
         LOGE("%s", text.c_str());
         std::fprintf(stderr, "%s\n", text.c_str());
 #ifdef PES17_USE_SDL
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "PES 2017", text.c_str(), nullptr);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "PES 2018", text.c_str(), nullptr);
 #endif
 #ifdef PES17_ANDROID
         android::SetStatus(text.c_str());
@@ -171,7 +171,7 @@ namespace
     }
 
 #ifdef PES17_ANDROID
-    constexpr uint32_t kTitleId = 0x4A3007D1;   // PES 2017, from the XEX execution info
+    constexpr uint32_t kTitleId = 0x4A3007D3;   // PES 2018, from the XEX execution info
 
     struct Title { const char* xex; const char* sha256; const char* disc; };
     constexpr Title kTitles[] = {
@@ -192,10 +192,10 @@ namespace
             return name + " is not an Xbox 360 executable.";
         char text[256];
         if (info.titleId != kTitleId)
-            std::snprintf(text, sizeof(text), "This is not PES 2017 (title %08X).", info.titleId);
+            std::snprintf(text, sizeof(text), "This is not PES 2018 (title %08X).", info.titleId);
         else
             std::snprintf(text, sizeof(text),
-                          "This is PES 2017, but not the version this build was recompiled from "
+                          "This is PES 2018, but not the version this build was recompiled from "
                           "(Europe, executable version %u). Install from the European disc image "
                           "or its extracted folder.", info.version);
         return text;
@@ -211,7 +211,7 @@ namespace
         };
         const size_t slash = lower.find_last_of('/');
         const std::string baseName = slash == std::string::npos ? lower : lower.substr(slash + 1);
-        return endsWith(".cpk") || baseName == "nxeart";   // PES 2017: the CPK archives
+        return endsWith(".cpk") || baseName == "nxeart";   // PES: the CPK archives
     }
 
     struct Progress
@@ -291,7 +291,7 @@ namespace
                 if (std::string(title.xex) == kXex)
                 {
                     error = std::string("There is no ") + title.xex + " in " + Utf8(from) +
-                            ": it is not a PES 2017 disc or folder (no default.xex).";
+                            ": it is not a PES 2018 disc or folder (no default.xex).";
                     return false;
                 }
                 continue;
@@ -332,7 +332,7 @@ namespace
         }
         if (cpkCount == 0)
         {
-            error = "The disc has no CPK content archives. Choose the complete PES 2017 Xbox 360 disc image, not an XEX-only folder or incomplete dump.";
+            error = "The disc has no CPK content archives. Choose the complete PES 2018 Xbox 360 disc image, not an XEX-only folder or incomplete dump.";
             return false;
         }
         for (const Title& title : kTitles)
@@ -461,7 +461,7 @@ namespace
         const fs::path installGuard = folder / ".installing";
         {
             std::ofstream guard(installGuard, std::ios::binary | std::ios::trunc);
-            guard << "PES2017 install in progress\n";
+            guard << "PES2018 install in progress\n";
             guard.close();
             if (!guard) { error = "Cannot create install guard " + Utf8(installGuard); return false; }
         }

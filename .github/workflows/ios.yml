@@ -59,8 +59,8 @@ jobs:
               ;;
           esac
           grep -q 'เริ่มเกม' runtime/ios/app.mm
-          grep -q 'pes2017-launcher' runtime/ios/app.mm
-          test -f runtime/ios/pes2017-launcher.jpg
+          grep -q 'pes2018-launcher' runtime/ios/app.mm
+          test -f runtime/ios/pes2018-launcher.jpg
 
       - name: Where the IPA will go
         env:
@@ -422,13 +422,13 @@ jobs:
 
       - name: Package the IPA
         run: |
-          app=build-ios/PES2017.app
+          app=build-ios/PES2018.app
           ls -la "$app"
           mkdir -p "$app/Frameworks"
           rm -rf "$app/Frameworks/MoltenVK.framework"
           cp -R "$MOLTENVK_FRAMEWORK" "$app/Frameworks/"
           cp cmake/ios/icon/*.png "$app/"
-          cp runtime/ios/pes2017-launcher.jpg "$app/"
+          cp runtime/ios/pes2018-launcher.jpg "$app/"
 
           xcrun actool cmake/ios/Assets.xcassets \
             --compile "$app" \
@@ -453,8 +453,8 @@ jobs:
 
           codesign -d --entitlements - "$app" || true
           plutil -p "$app/Info.plist" | head -20 || true
-          lipo -info "$app/PES2017" || true
-          otool -l "$app/PES2017" | grep -A4 LC_BUILD_VERSION | head -6 || true
+          lipo -info "$app/PES2018" || true
+          otool -l "$app/PES2018" | grep -A4 LC_BUILD_VERSION | head -6 || true
 
           rm -rf Payload
           mkdir Payload

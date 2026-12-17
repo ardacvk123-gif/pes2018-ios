@@ -1083,7 +1083,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     _launcher.backgroundColor = [UIColor colorWithRed:0.015 green:0.025 blue:0.055 alpha:1];
     [_game addSubview:_launcher];
 
-    NSString* posterPath = [[NSBundle mainBundle] pathForResource:@"pes2017-launcher" ofType:@"jpg"];
+    NSString* posterPath = [[NSBundle mainBundle] pathForResource:@"pes2018-launcher" ofType:@"jpg"];
     if (posterPath) {
         _poster = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:posterPath]];
         _poster.frame = _launcher.bounds;
@@ -3059,7 +3059,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     // Application Support holds the caches; Caches is scratch.
     android::Paths paths;
     paths.external = Folder(NSDocumentDirectory);
-    paths.files = Folder(NSApplicationSupportDirectory) + "/pes17";
+    paths.files = Folder(NSApplicationSupportDirectory) + "/pes18";
     paths.cache = Folder(NSCachesDirectory);
     MakeFolder(paths.files);
     // Documents is exposed by iOS as On My iPhone/PES2018 when file sharing

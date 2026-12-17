@@ -16,7 +16,7 @@ targets:
       - Manager
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pes2017.recomp.liveactivity
+        PRODUCT_BUNDLE_IDENTIFIER: com.pes2018.recomp.liveactivity
         DEFINES_MODULE: YES
         SKIP_INSTALL: YES
   PESDownloadActivity:
@@ -29,7 +29,7 @@ targets:
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pes2017.recomp.DownloadActivity
+        PRODUCT_BUNDLE_IDENTIFIER: com.pes2018.recomp.DownloadActivity
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
     info:

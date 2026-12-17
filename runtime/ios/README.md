@@ -21,4 +21,4 @@ or `.xiso` from Files. The selected image is copied into the app's Documents
 folder using security-scoped access; the existing installer then validates the
 disc and copies `default.xex`, the `.cpk` archives and `nxeart` into
 `Documents/game`. The source image is retained so it can be installed again.
-Saves, caches and `pes17.log` live beside the installed game files.
+Saves, caches and `Logs/pes18.log` live beside the installed game files.
