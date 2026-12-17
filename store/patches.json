@@ -4,5 +4,11 @@
     "name": "แพทช์ภาษาไทย v2",
     "desc": "เมนู คำอธิบาย เคล็ดลับ และ Master League เป็นภาษาไทย (193 MB)",
     "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-thai/pes18-thai-v2.zip"
+  },
+  {
+    "id": "thai18-voice",
+    "name": "เสียงพากย์ภาษาไทย",
+    "desc": "ผู้บรรยายในแมตช์พูดภาษาไทย ใช้คู่กับแพทช์ภาษาไทยได้ (406 MB)",
+    "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-thai/pes18-thai-voice.zip"
   }
 ]
