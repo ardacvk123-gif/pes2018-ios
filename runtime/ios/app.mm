@@ -1042,6 +1042,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     bool _playRequested;
     bool _pickingMods;
     bool _pickingKey;
+    bool _swappingPage;   // a settings page is replacing another: show it without a slide
     bool _keyTimeChecked;    // set for the one PLAY that follows a passed network-time check
     UIButton* _filesButton;
     PESDownloadManager* _downloadManager;
@@ -2257,10 +2258,39 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     return items;
 }
 
+// Moving between two settings pages: closing one and opening the next slid
+// the launcher into view between them. Cover the screen with a picture of the
+// old page, swap the pages underneath without animation, then fade it out.
+// The launcher changes shape when the game is installed, a key is added and
+// so on. Cross-fade into the new layout instead of jumping to it.
+- (void)relayoutSmoothly
+{
+    [self.view setNeedsLayout];
+    if (!_launcher || _launcher.hidden || !self.view.window) return;
+    [UIView transitionWithView:_launcher duration:0.28
+        options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionAllowAnimatedContent
+        animations:^{ [self.view layoutIfNeeded]; } completion:nil];
+}
+
+- (void)swapPage:(UIViewController*)page to:(void (^)(void))next
+{
+    UIWindow* window = self.view.window;
+    UIView* cover = [page.view snapshotViewAfterScreenUpdates:NO];
+    if (cover && window) { cover.frame = window.bounds; [window addSubview:cover]; }
+    [page dismissViewControllerAnimated:NO completion:^{
+        self->_swappingPage = true;
+        next();
+        self->_swappingPage = false;
+        [UIView animateWithDuration:0.25 delay:0 options:UIViewAnimationOptionCurveEaseOut
+            animations:^{ cover.alpha = 0; } completion:^(BOOL) { [cover removeFromSuperview]; }];
+    }];
+}
+
 - (void)showLauncherSettings
 {
     UIViewController* page = [UIViewController new];
     page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
     const CGFloat scale = MIN(1.12, MAX(0.86, MIN(self.view.bounds.size.width, self.view.bounds.size.height) / 390.0));
     _settingsController = page;
@@ -2370,7 +2400,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
         [page dismissViewControllerAnimated:YES completion:nil];
     }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:close];
-    [self presentViewController:page animated:YES completion:nil];
+    [self presentViewController:page animated:!_swappingPage completion:nil];
 }
 
 - (void)showLauncherSettingsCategory:(NSString*)category
@@ -2466,6 +2496,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 
     UIViewController* page = [UIViewController new];
     page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
     const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
     const CGFloat uiScale = MIN(1.12, MAX(0.86, shortSide / 390.0)); _settingsController = page;
@@ -2482,7 +2513,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     [back setTitle:@"‹  ตั้งค่า" forState:UIControlStateNormal]; back.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
     [back setTitleColor:[UIColor colorWithRed:0.25 green:0.62 blue:1 alpha:1] forState:UIControlStateNormal];
     [back addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
-        [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettings]; }];
+        [self swapPage:page to:^{ [self showLauncherSettings]; }];
     }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:back];
     UILabel* title = [UILabel new]; title.text = heading; title.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
@@ -2535,7 +2566,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) { [page dismissViewControllerAnimated:YES completion:nil]; }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:close];
-    [self presentViewController:page animated:YES completion:nil];
+    [self presentViewController:page animated:!_swappingPage completion:nil];
 }
 
 - (void)applyLauncherSettingValue:(id)value item:(NSDictionary*)item category:(NSString*)category
@@ -2567,6 +2598,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 {
     UIViewController* page = [UIViewController new];
     page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
     const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
     const CGFloat uiScale = MIN(1.12, MAX(0.86, shortSide / 390.0));
@@ -2585,7 +2617,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     back.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
     [back setTitleColor:[UIColor colorWithRed:0.25 green:0.62 blue:1 alpha:1] forState:UIControlStateNormal];
     [back addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
-        [page dismissViewControllerAnimated:YES completion:^{ [self showLauncherSettingsCategory:category]; }];
+        [self swapPage:page to:^{ [self showLauncherSettingsCategory:category]; }];
     }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:back];
     UILabel* title = [UILabel new]; title.text = item[@"title"];
@@ -2630,7 +2662,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
         [page dismissViewControllerAnimated:YES completion:nil];
     }] forControlEvents:UIControlEventTouchUpInside];
     [root addArrangedSubview:close];
-    [self presentViewController:page animated:YES completion:nil];
+    [self presentViewController:page animated:!_swappingPage completion:nil];
 }
 
 // PLAY needs JPCPhone.key (license.h). Without a good one, say why and offer to add it.
@@ -2666,7 +2698,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
         else
             self->_status.text = why ?: @"โค้ดกุญแจไม่ถูกต้อง";
         self->_status.hidden = NO;
-        [self.view setNeedsLayout];
+        [self relayoutSmoothly];
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
@@ -2741,7 +2773,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
             [NSFileManager.defaultManager removeItemAtPath:target error:nil];
             [NSFileManager.defaultManager copyItemAtPath:picked.path toPath:target error:nil];
             _status.text = [NSString stringWithFormat:@"🔑 ใส่ไฟล์กุญแจแล้ว · ของ %@", holder];
-            [self.view setNeedsLayout];
+            [self relayoutSmoothly];
         } else {
             _status.text = why ?: @"ไฟล์กุญแจไม่ถูกต้อง";
         }
@@ -2848,7 +2880,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
             _downloadMainButton.hidden = YES;
             _downloadBackupButton.hidden = YES;
             _downloadURLButton.hidden = YES;
-            if (_playButton.hidden) { _playButton.hidden = NO; [self.view setNeedsLayout]; }
+            if (_playButton.hidden) { _playButton.hidden = NO; [self relayoutSmoothly]; }
             [_waitForFiles invalidate]; _waitForFiles = nil;
             _status.text = @"🟢 ไฟล์เกมพร้อมแล้ว · กด PLAY GAME เพื่อเริ่ม";
             _status.textColor = [UIColor colorWithRed:0.35 green:1.0 blue:0.48 alpha:1.0];
@@ -2958,7 +2990,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     _downloadURLButton.hidden = YES;
     // This runs on every poll while no game is found: relayout only when PLAY changes,
     // or the launcher is redrawn twice a second and flickers.
-    if (!_playButton.hidden) { _playButton.hidden = YES; [self.view setNeedsLayout]; }
+    if (!_playButton.hidden) { _playButton.hidden = YES; [self relayoutSmoothly]; }
     _status.text = @"🔴 ตรวจไม่พบไฟล์เกม · เลือกดาวน์โหลดหรือนำเข้า ISO";
     _status.textColor = UIColor.whiteColor;
     _status.hidden = NO;
