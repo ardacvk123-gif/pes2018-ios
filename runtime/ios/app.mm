@@ -1120,7 +1120,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     [_launcher addSubview:accent];
 
     UILabel* version = [[UILabel alloc] initWithFrame:CGRectZero];
-    version.text = @"PES2018 Launcher v0.1 (Thai) · iOS";
+    version.text = @"PES2018 Launcher v1.0.0 (Thai) · iOS";
     version.textColor = [UIColor colorWithRed:0.60 green:0.68 blue:0.73 alpha:1];
     version.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
     version.textAlignment = NSTextAlignmentLeft;
@@ -1782,7 +1782,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
     NSString* message =
-        @"PES2018 Launcher v1.3.1 (Thai)\n"
+        @"PES2018 Launcher v1.0.0 (Thai)\n"
          @"Native iOS Port · รายการที่เพิ่ม/ปรับปรุงจากต้นฉบับ\n\n"
          @"• พอร์ตตัวเกมให้ทำงานบน iOS แบบ Native\n"
          @"• เพิ่ม Launcher ภาษาไทย และเมนูจัดการไฟล์เกม\n"

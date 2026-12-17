@@ -1,5 +1,5 @@
 
-# Builds an unsigned iOS app (PES2017.ipa) on a GitHub macOS runner.
+# Builds an unsigned iOS app (PES2018.ipa) on a GitHub macOS runner.
 name: iOS build
 
 on:
@@ -459,11 +459,11 @@ jobs:
           rm -rf Payload
           mkdir Payload
           cp -R "$app" Payload/
-          zip -qry PES2017.ipa Payload
+          zip -qry PES2018.ipa Payload
           version=$(sed -n 's/^set(PES17_IOS_VERSION "\([^"]*\)".*/\1/p' cmake/ios.cmake | head -1)
           [ -n "$version" ] || { echo "::error::Could not read PES17_IOS_VERSION from cmake/ios.cmake"; exit 1; }
-          ipa_name="PES2017v${version}.ipa"
-          mv PES2017.ipa "$ipa_name"
+          ipa_name="PES2018v${version}.ipa"
+          mv PES2018.ipa "$ipa_name"
           echo "IPA_NAME=$ipa_name" >> "$GITHUB_ENV"
           echo "IPA_VERSION=$version" >> "$GITHUB_ENV"
           ls -lh "$ipa_name"
@@ -485,7 +485,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PES2017v${{ env.IPA_VERSION }}-ipa
+          name: PES2018v${{ env.IPA_VERSION }}-ipa
           path: ${{ env.IPA_NAME }}
           retention-days: 2
 
@@ -496,7 +496,7 @@ jobs:
         run: |
           current_run="$GITHUB_RUN_ID"
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.name == "PES2017v1.3.1-ipa") | [.id, .workflow_run.id] | @tsv' \
+            --jq '.artifacts[] | select(.name == "PES2018v1.0.0-ipa") | [.id, .workflow_run.id] | @tsv' \
             | while IFS="$(printf '\t')" read -r artifact_id artifact_run; do
                 if [ "$artifact_run" != "$current_run" ]; then
                   gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id"
