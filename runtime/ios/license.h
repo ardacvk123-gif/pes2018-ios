@@ -73,3 +73,28 @@ static inline BOOL PESHasValidKey(NSString** holder, NSString** why)
     if (why) *why = firstWhy;
     return NO;
 }
+
+// A key sent as one line (the key maker page's "PES18-..." code): decodes it, checks it and,
+// when good, saves it as Documents/JPCPhone.key.
+static inline BOOL PESSaveKeyCode(NSString* code, NSString** holder, NSString** why)
+{
+    NSString* c = [code stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (![c hasPrefix:@"PES18-"]) { if (why) *why = @"โค้ดกุญแจต้องขึ้นต้นด้วย PES18-"; return NO; }
+    NSMutableString* b = [[c substringFromIndex:6] mutableCopy];
+    [b replaceOccurrencesOfString:@"-" withString:@"+" options:0 range:NSMakeRange(0, b.length)];
+    [b replaceOccurrencesOfString:@"_" withString:@"/" options:0 range:NSMakeRange(0, b.length)];
+    while (b.length % 4) [b appendString:@"="];
+    NSData* data = [[NSData alloc] initWithBase64EncodedString:b options:NSDataBase64DecodingIgnoreUnknownCharacters];
+    if (!data) { if (why) *why = @"โค้ดกุญแจไม่ครบหรือพิมพ์ผิด"; return NO; }
+    NSString* tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:kPESKeyFileName];
+    [data writeToFile:tmp atomically:YES];
+    BOOL ok = PESCheckKeyFile(tmp, holder, why);
+    if (ok) {
+        NSString* target = PESKeyCandidates().firstObject;
+        [NSFileManager.defaultManager removeItemAtPath:target error:nil];
+        ok = [data writeToFile:target atomically:YES];
+        if (!ok && why) *why = @"บันทึกไฟล์กุญแจไม่สำเร็จ";
+    }
+    [NSFileManager.defaultManager removeItemAtPath:tmp error:nil];
+    return ok;
+}

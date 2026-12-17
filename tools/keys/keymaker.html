@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PES 2018 key maker</title>
+<meta name="claude:search" content="A small tool that makes signed launcher key codes for a PES 2018 iOS fan port. Pick a holder name and an expiry date, then copy the one-line key code. Dark night-pitch green with a lime accent.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#04110a;--card:#0a2016;--line:rgba(198,255,61,.25);--ink:#eef6ef;--dim:#9fb3a7;--lime:#C6FF3D}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(120% 60% at 50% 0,#0f4626 0,#04110a 70%) fixed,var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans Thai",system-ui,sans-serif;overflow-x:clip;padding:24px 16px 48px}
+main{max-width:560px;margin:auto}
+h1{font-size:40px;line-height:1.05;margin:8px 0 4px;font-weight:800}
+.sub{color:var(--dim);margin:0 0 22px}
+section{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:16px}
+h2{font-size:18px;margin:0 0 10px}
+label{display:block;font-size:14px;color:var(--dim);margin:12px 0 6px}
+input,textarea{width:100%;font:16px "Noto Sans Thai",system-ui;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.2);border-radius:11px;padding:11px 12px}
+textarea{min-height:96px;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 15px "Noto Sans Thai",system-ui;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:var(--ink);cursor:pointer}
+button.main{background:var(--lime);color:#063d14;border:0;font-weight:800;width:100%;font-size:17px;box-shadow:0 0 22px rgba(198,255,61,.35)}
+button.on{border-color:var(--lime);color:var(--lime)}
+.ok{color:var(--lime)}.bad{color:#ff8a7a}
+.code{word-break:break-all;font:13px ui-monospace,Menlo,monospace;background:rgba(0,0,0,.4);border-radius:11px;padding:12px;margin:10px 0}
+.small{font-size:13px;color:var(--dim)}
+ol{padding-left:20px;margin:6px 0}li{margin:4px 0}
+</style></head><body><main>
+<h1>สร้างกุญแจ PES 2018</h1>
+<p class="sub">ใส่ชื่อผู้รับกับวันหมดอายุ แล้วคัดลอกโค้ดกุญแจไปส่งให้เขา</p>
+
+<section id="keybox">
+<h2>1. กุญแจลับของคุณ</h2>
+<p id="keystate" class="small">ยังไม่ได้ใส่ เลือกไฟล์ signing-private.pem ครั้งเดียว หน้านี้จะจำไว้ในเครื่องนี้เท่านั้น</p>
+<input type="file" id="pemfile" accept=".pem,text/plain">
+<div class="row" style="margin-top:10px"><button id="forget" hidden>ลืมกุญแจในเครื่องนี้</button></div>
+</section>
+
+<section>
+<h2>2. ข้อมูลกุญแจ</h2>
+<label for="holder">ชื่อผู้รับ</label>
+<input id="holder" value="JPCPhone" autocomplete="off">
+<label>อายุการใช้งาน</label>
+<div class="row" id="presets"></div>
+<label for="expires">หมดอายุวันที่</label>
+<input id="expires" type="date">
+<p class="small" id="exptext"></p>
+<button class="main" id="make" style="margin-top:14px">สร้างโค้ดกุญแจ</button>
+</section>
+
+<section id="out" hidden>
+<h2>3. โค้ดกุญแจ</h2>
+<p class="small" id="summary"></p>
+<div class="code" id="code"></div>
+<div class="row"><button id="copy">คัดลอกโค้ด</button><button id="copyfile">คัดลอกแบบไฟล์ JPCPhone.key</button></div>
+<p class="small" id="copied"></p>
+<p class="small">วิธีใช้: ส่งโค้ดให้ผู้รับ → ในแอป PES2018 กด "เล่นเกม" → "วางโค้ดกุญแจ" → วาง → ตกลง</p>
+</section>
+<p class="small">กุญแจลับไม่ถูกส่งไปไหน ใช้เซ็นในเบราว์เซอร์นี้เท่านั้น ห้ามส่งไฟล์ .pem ให้ใคร</p>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i);
+const KEY='pes18-signing-pkcs8';
+let priv=null,never=false;
+const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u)));
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const today=()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate())};
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const presets=[['7 วัน',7],['30 วัน',30],['90 วัน',90],['1 ปี',365],['ไม่หมดอายุ',0]];
+$('presets').innerHTML=presets.map(([t,n],i)=>`<button data-n="${n}" id="p${i}">${t}</button>`).join('');
+function setDays(n){never=n===0;document.querySelectorAll('#presets button').forEach(b=>b.classList.toggle('on',+b.dataset.n===n));
+ if(!never){const d=today();d.setDate(d.getDate()+n);$('expires').value=iso(d)}$('expires').disabled=never;showExp()}
+function showExp(){$('exptext').textContent=never?'กุญแจนี้ใช้ได้ตลอด':($('expires').value?`ใช้ได้ถึงสิ้นวันที่ ${$('expires').value}`:'')}
+$('presets').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setDays(+b.dataset.n)});
+$('expires').addEventListener('input',()=>{never=false;document.querySelectorAll('#presets button').forEach(b=>b.classList.remove('on'));showExp()});
+setDays(30);
+
+async function load(pkcs8){priv=await crypto.subtle.importKey('pkcs8',pkcs8,{name:'ECDSA',namedCurve:'P-256'},false,['sign'])}
+function state(ok,msg){$('keystate').textContent=msg;$('keystate').className='small '+(ok?'ok':'bad');$('forget').hidden=!ok}
+(async()=>{try{const s=localStorage.getItem(KEY);if(s){await load(unb64(s));state(true,'✓ มีกุญแจลับในเครื่องนี้แล้ว พร้อมสร้าง')}}catch(e){state(false,'โหลดกุญแจที่จำไว้ไม่ได้ เลือกไฟล์ใหม่')}})();
+$('pemfile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;
+ try{const t=await f.text();const body=t.replace(/-----[^-]+-----/g,'').replace(/\s+/g,'');const der=unb64(body);await load(der);
+  try{localStorage.setItem(KEY,b64(der))}catch(_){}state(true,'✓ ใส่กุญแจลับแล้ว พร้อมสร้าง')}
+ catch(err){priv=null;state(false,'ไฟล์นี้ไม่ใช่กุญแจลับ PES 2018 (ต้องเป็น signing-private.pem)')}e.target.value=''});
+$('forget').addEventListener('click',()=>{try{localStorage.removeItem(KEY)}catch(_){}priv=null;state(false,'ลืมกุญแจลับแล้ว เลือกไฟล์ใหม่เมื่อจะใช้')});
+
+// WebCrypto gives r||s; iOS wants the DER (X9.62) form.
+function der(raw){const part=a=>{let i=0;while(i<a.length-1&&a[i]===0)i++;a=a.slice(i);if(a[0]&0x80)a=Uint8Array.of(0,...a);return Uint8Array.of(2,a.length,...a)};
+ const r=part(raw.slice(0,32)),s=part(raw.slice(32));return Uint8Array.of(0x30,r.length+s.length,...r,...s)}
+let fileText='',code='';
+$('make').addEventListener('click',async()=>{
+ const name=$('holder').value.trim();
+ if(!priv){state(false,'ใส่กุญแจลับก่อน (ข้อ 1)');$('keybox').scrollIntoView({behavior:'smooth'});return}
+ if(!name||/[\r\n]/.test(name)){$('holder').focus();return}
+ const exp=never?'never':$('expires').value;if(!exp){$('expires').focus();return}
+ const body=`PES2018 key v1\nname: ${name}\nexpires: ${exp}`;
+ const raw=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},priv,new TextEncoder().encode(body)));
+ fileText=`${body}\nsig: ${b64(der(raw))}\n`;
+ code='PES18-'+btoa(unescape(encodeURIComponent(fileText))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+ $('code').textContent=code;$('summary').textContent=`ของ ${name} · ${exp==='never'?'ไม่หมดอายุ':'หมดอายุ '+exp}`;$('copied').textContent='';$('out').hidden=false;$('out').scrollIntoView({behavior:'smooth'})});
+async function copy(t,msg){try{await navigator.clipboard.writeText(t);$('copied').textContent=msg}catch(_){$('copied').textContent='คัดลอกอัตโนมัติไม่ได้ กดค้างที่โค้ดแล้วเลือกคัดลอก'}}
+$('copy').addEventListener('click',()=>copy(code,'✓ คัดลอกโค้ดแล้ว'));
+$('copyfile').addEventListener('click',()=>copy(fileText,'✓ คัดลอกแล้ว วางในไฟล์ข้อความชื่อ JPCPhone.key'));
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('#holder,#expires').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body></html>

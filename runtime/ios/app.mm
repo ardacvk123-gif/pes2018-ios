@@ -2602,9 +2602,35 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"ต้องใช้ไฟล์กุญแจ"
         message:[NSString stringWithFormat:@"%@\n\nใส่ไฟล์ JPCPhone.key ที่ได้รับจากผู้พัฒนา แล้วกดเล่นเกมอีกครั้ง", why ?: @"ไม่พบไฟล์กุญแจ"]
         preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"วางโค้ดกุญแจ" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction*) { [self pasteKeyCode]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"เลือกไฟล์กุญแจ" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction*) { [self chooseKey]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)pasteKeyCode
+{
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"วางโค้ดกุญแจ"
+        message:@"วางโค้ดที่ขึ้นต้นด้วย PES18- ที่ได้รับจากผู้พัฒนา" preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"PES18-…";
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        if ([UIPasteboard.generalPasteboard.string hasPrefix:@"PES18-"]) field.text = UIPasteboard.generalPasteboard.string;
+    }];
+    __weak UIAlertController* weakAlert = alert;
+    [alert addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        NSString* holder = nil, * why = nil;
+        if (PESSaveKeyCode(weakAlert.textFields.firstObject.text ?: @"", &holder, &why))
+            self->_status.text = [NSString stringWithFormat:@"🔑 ใส่กุญแจแล้ว · ของ %@ · กดเล่นเกมได้เลย", holder];
+        else
+            self->_status.text = why ?: @"โค้ดกุญแจไม่ถูกต้อง";
+        self->_status.hidden = NO;
+        [self.view setNeedsLayout];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
