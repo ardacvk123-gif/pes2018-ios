@@ -39,11 +39,11 @@ GUEST_HOOK(82417C38)
 // No install job is ever started here, so every first run quit to the launcher and the
 // next one began at the first-run screens again (nothing is saved). Starting at state 3
 // skips the quit and reaches TopMenu.
-GUEST_HOOK(82F3CBD0)
+GUEST_HOOK(82FDDB20)
 {
     const uint32_t self = ctx.r3.u32;
     if (*GuestPtr<be32>(self + 88) == 0) *GuestPtr<be32>(self + 88) = 3;
-    GUEST_ORIG(82F3CBD0)(ctx, base);
+    GUEST_ORIG(82FDDB20)(ctx, base);
 }
 
 // The first-run flow reaches Intro/ProcInstall without ever running
@@ -86,13 +86,13 @@ GUEST_HOOK(82F9CCE8)
 // D3D's ring kicks (they store CP_RB_WPTR). See gpu::WaitAfterKick: while kits
 // are being composed, the CPU waits for the command processor after each kick,
 // so a resolve's write-back lands before the title reuses its memory.
-GUEST_HOOK(823F64B8)
+GUEST_HOOK(824164B8)
 {
-    GUEST_ORIG(823F64B8)(ctx, base);
+    GUEST_ORIG(824164B8)(ctx, base);
     gpu::WaitAfterKick();
 }
-GUEST_HOOK(8240CD00)
+GUEST_HOOK(8242CCF8)
 {
-    GUEST_ORIG(8240CD00)(ctx, base);
+    GUEST_ORIG(8242CCF8)(ctx, base);
     gpu::WaitAfterKick();
 }
