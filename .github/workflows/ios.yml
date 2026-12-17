@@ -77,7 +77,7 @@ jobs:
           else
             echo "RELEASE_REPO is ${#RELEASE_REPO} characters; owner/name form: $(printf '%s' "$RELEASE_REPO" | grep -Eqx '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' && echo yes || echo no)"
             visibility=$(GH_TOKEN="$RELEASE_TOKEN" gh api "repos/$RELEASE_REPO" --jq .visibility 2>&1) || true
-            echo "release repository visibility: $visibility"
+            echo "release repository visibility: $(printf "%s" "$visibility" | tr -d "\n" | cut -c1-300)"
             [ "$visibility" = "private" ] \
               || { echo "::error::RELEASE_REPO must be private and accessible ($visibility)"; exit 1; }
 
