@@ -34,9 +34,9 @@ namespace ios::l10n
         inline constexpr const char* kInstallFailed = "The install from the disc image failed:\n";
         inline constexpr const char* kInstallFailedTail = "\n\nThe image was left where it is. Remove it to stop this message.";
         inline constexpr const char* kNeedFiles =
-            "PES 2017 needs your game files.\n\n"
+            "PES 2018 needs your game files.\n\n"
             "Copy your Xbox 360 disc (Europe) into the app with the Files app or Apple Devices "
-            "(On My iPhone → PES 2017):\n\n"
+            "(On My iPhone → PES 2018):\n\n"
             "• the disc image (.iso) itself, anywhere in that folder — the game is installed from it "
             "(about 6.5 GB more) and the image is kept, or\n"
             "• the extracted files in the game folder: default.xex, every .cpk file and nxeart.\n\n"
@@ -150,9 +150,9 @@ namespace ios::l10n
             { msg::kInstallFailedTail,
               "\n\nไฟล์อิมเมจยังอยู่ที่เดิม ลบออกเพื่อไม่ให้ข้อความนี้ขึ้นอีก" },
             { msg::kNeedFiles,
-              "PES 2017 ต้องใช้ไฟล์เกมของคุณ\n\n"
+              "PES 2018 ต้องใช้ไฟล์เกมของคุณ\n\n"
               "คัดลอกแผ่น Xbox 360 (ยุโรป) ของคุณเข้าไปในแอปด้วยแอปไฟล์หรือ Apple Devices "
-              "(บน iPhone ของฉัน → PES 2017):\n\n"
+              "(บน iPhone ของฉัน → PES 2018):\n\n"
               "• ตัวดิสก์อิมเมจ (.iso) เอง วางตรงไหนในโฟลเดอร์นั้นก็ได้ เกมจะติดตั้งจากไฟล์นี้ "
               "(ใช้พื้นที่เพิ่มราว 6.5 GB) และเก็บอิมเมจไว้ หรือ\n"
               "• ไฟล์ที่แตกแล้วในโฟลเดอร์ game: default.xex, ไฟล์ .cpk ทุกไฟล์ และ nxeart\n\n"

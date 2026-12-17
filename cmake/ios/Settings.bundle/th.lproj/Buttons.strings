@@ -1,4 +1,4 @@
-/* PES 2017 — Buttons.plist, Thai (ภาษาไทย). Keys are the English text in the plist. */
+/* PES 2018 — Buttons.plist, Thai (ภาษาไทย). Keys are the English text in the plist. */
 "Custom buttons" = "กำหนดปุ่มเอง";
 "Used when Button type is Custom. Set each to the pad button the game's Button Configuration gives that action. Close the game fully and reopen it after changing these." = "ใช้เมื่อ “ประเภทปุ่ม” เป็นแบบกำหนดเอง ให้ตั้งแต่ละรายการเป็นปุ่มจอยที่การตั้งค่าปุ่ม (Button Configuration) ของเกมกำหนดให้กับการกระทำนั้น ปิดเกมให้สนิทแล้วเปิดใหม่หลังเปลี่ยนค่าเหล่านี้";
 "Short pass" = "ส่งบอลสั้น";

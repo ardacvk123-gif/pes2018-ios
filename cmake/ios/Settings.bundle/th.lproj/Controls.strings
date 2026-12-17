@@ -1,4 +1,4 @@
-/* PES 2017 — Controls.plist, Thai (ภาษาไทย). Keys are the English text in the plist. */
+/* PES 2018 — Controls.plist, Thai (ภาษาไทย). Keys are the English text in the plist. */
 "What each swipe does" = "ท่าปัดแต่ละทิศทำอะไร";
 "PASS" = "ส่งบอล";
 "These are the defaults; Swipe actions changes them. Hold for power. Swipe up, down, left or right as your thumb lands to pick the option; the options open around the button and the chosen one turns red. White: with the ball. Blue: without it. A double tap of PASS is two presses (a lunge when defending)." = "นี่คือค่าเริ่มต้น ซึ่งเปลี่ยนได้ที่ “การตั้งค่าการปัด” กดค้างเพื่อเพิ่มแรง ปัดขึ้น ลง ซ้าย หรือขวาจากจุดที่นิ้วโป้งแตะเพื่อเลือกตัวเลือก ตัวเลือกจะเปิดออกรอบปุ่ม และอันที่เลือกจะเปลี่ยนเป็นสีแดง สีขาว: ตอนมีบอล สีน้ำเงิน: ตอนไม่มีบอล การแตะ ส่งบอล สองครั้งนับเป็นการกดสองครั้ง (เป็นการพุ่งเข้าสกัดเมื่อตั้งรับ)";
@@ -22,7 +22,7 @@
 "Fake shot (X, A)" = "หลอกยิง (X, A)";
 "Low shot (X, X)" = "ยิงต่ำ (X, X)";
 "Everything else" = "ปุ่มอื่นๆ ทั้งหมด";
-"Buttons are PES 2017's default Xbox 360 layout; the game decides what each does from the situation, as on a pad." = "ปุ่มเป็นเลย์เอาต์ Xbox 360 ค่าเริ่มต้นของ PES 2017 เกมจะตัดสินเองว่าแต่ละปุ่มทำอะไรตามสถานการณ์ เหมือนเล่นด้วยจอย";
+"Buttons are PES 2018's default Xbox 360 layout; the game decides what each does from the situation, as on a pad." = "ปุ่มเป็นเลย์เอาต์ Xbox 360 ค่าเริ่มต้นของ PES 2018 เกมจะตัดสินเองว่าแต่ละปุ่มทำอะไรตามสถานการณ์ เหมือนเล่นด้วยจอย";
 "Left half" = "ครึ่งซ้ายของจอ";
 "Move; push past the rim to sprint (RB)" = "เคลื่อนที่ ดันเลยขอบวงเพื่อวิ่งเร็ว (RB)";
 "Skill area (upper right)" = "พื้นที่สกิล (ขวาบน)";

@@ -1,4 +1,4 @@
-/* PES 2017 — Root.plist, Thai (ภาษาไทย). Keys are the English text in the plist. */
+/* PES 2018 — Root.plist, Thai (ภาษาไทย). Keys are the English text in the plist. */
 "Picture" = "ภาพ";
 "Close the game fully and reopen it after changing these. Sharp adds the FSR upscaler to 720p; its sharpness sets how strongly. Anti-aliasing smooths jagged edges (the game's own MSAA). Texture filtering keeps the far side of the pitch crisp. Colour and brightness bend the game's own colour curve." = "ปิดเกมให้สนิทแล้วเปิดใหม่หลังเปลี่ยนค่าเหล่านี้ โหมด Sharp จะเพิ่มตัวอัปสเกล FSR ให้ภาพ 720p โดยค่าความคมชัดกำหนดว่าเพิ่มมากแค่ไหน การลดรอยหยักช่วยให้ขอบภาพเรียบขึ้น (MSAA ของตัวเกมเอง) การกรองพื้นผิวช่วยให้ฝั่งไกลของสนามยังคมชัด สีและความสว่างจะปรับเส้นโค้งสีของเกม";
 "Resolution" = "ความละเอียด";

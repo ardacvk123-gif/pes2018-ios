@@ -28,7 +28,7 @@ static inline void PESEndDownloadLiveActivity(NSString *name, BOOL success) {
 // download has finished or failed. Local notifications need no extension or
 // entitlement, so the IPA still installs with every sideloading tool. iOS does
 // not show them while the app is in front, where the launcher's own progress is.
-static NSString * const PESDownloadNotificationIdentifier = @"pes2017-game-download-result";
+static NSString * const PESDownloadNotificationIdentifier = @"pes2018-game-download-result";
 
 static void PESRequestDownloadNotifications() {
     [UNUserNotificationCenter.currentNotificationCenter
@@ -39,10 +39,10 @@ static void PESRequestDownloadNotifications() {
 static void PESPostDownloadResultNotification(BOOL success, NSError *error) {
     UNMutableNotificationContent *content = [UNMutableNotificationContent new];
     if (success) {
-        content.title = @"ดาวน์โหลด PES 2017 เสร็จแล้ว";
+        content.title = @"ดาวน์โหลด PES 2018 เสร็จแล้ว";
         content.body = @"แตะเพื่อเปิดแอปและติดตั้งเกม";
     } else {
-        content.title = @"ดาวน์โหลด PES 2017 ไม่สำเร็จ";
+        content.title = @"ดาวน์โหลด PES 2018 ไม่สำเร็จ";
         content.body = error.localizedDescription.length ? error.localizedDescription
                                                          : @"เปิดแอปเพื่อลองดาวน์โหลดอีกครั้ง";
     }
@@ -82,20 +82,20 @@ static unsigned long long PESAvailableBytes(NSError **error) {
     return best;
 }
 
-static NSString * const PESDownloadErrorDomain = @"com.jpc.pes2017.download";
+static NSString * const PESDownloadErrorDomain = @"com.jpc.pes2018.download";
 NSNotificationName const PESDownloadStateDidChangeNotification = @"PESDownloadStateDidChangeNotification";
 static constexpr uint64_t kMaximumDownloadBytes = 20ull * 1024ull * 1024ull * 1024ull;
 
-static NSString * const PESDownloadIdentifierDefaultsKey = @"PES2017ActiveDownloadIdentifier";
-static NSString * const PESLegacyDownloadTaskTag = @"pes2017-game-download";
+static NSString * const PESDownloadIdentifierDefaultsKey = @"PES2018ActiveDownloadIdentifier";
+static NSString * const PESLegacyDownloadTaskTag = @"pes2018-game-download";
 static NSString *PESDownloadTaskTag(NSString *identifier) {
-    return identifier.length ? [@"pes2017-game-download:" stringByAppendingString:identifier] : PESLegacyDownloadTaskTag;
+    return identifier.length ? [@"pes2018-game-download:" stringByAppendingString:identifier] : PESLegacyDownloadTaskTag;
 }
 static NSString *PESRedirectCountKey(NSString *identifier) {
-    return [@"PES2017RedirectCount_" stringByAppendingString:identifier ?: @""];
+    return [@"PES2018RedirectCount_" stringByAppendingString:identifier ?: @""];
 }
 static NSString *PESRedirectURLsKey(NSString *identifier) {
-    return [@"PES2017RedirectURLs_" stringByAppendingString:identifier ?: @""];
+    return [@"PES2018RedirectURLs_" stringByAppendingString:identifier ?: @""];
 }
 static constexpr NSUInteger kMaximumLandingPageRedirects = 5;
 
@@ -116,7 +116,7 @@ static NSString *PESOriginKey(NSURL *url) {
 static NSURL *PESResumeDataURL(void) {
     NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
                                                           inDomains:NSUserDomainMask].firstObject;
-    NSURL *directory = [support URLByAppendingPathComponent:@"PES2017" isDirectory:YES];
+    NSURL *directory = [support URLByAppendingPathComponent:@"PES2018" isDirectory:YES];
     [NSFileManager.defaultManager createDirectoryAtURL:directory
                            withIntermediateDirectories:YES attributes:nil error:nil];
     return [directory URLByAppendingPathComponent:@"download.resume"];
@@ -167,7 +167,7 @@ static NSURL *PESResumeDataURL(void) {
 - (void)createBackgroundSession {
     if (self.session) return;
     NSURLSessionConfiguration *configuration =
-        [NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:@"com.jpc.pes2017.game-download"];
+        [NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:@"com.jpc.pes2018.game-download"];
     configuration.sessionSendsLaunchEvents = YES;
     configuration.discretionary = NO;
     configuration.waitsForConnectivity = YES;
@@ -182,7 +182,7 @@ static NSURL *PESResumeDataURL(void) {
     // separately validated multi-range coordinator is available.
     configuration.HTTPMaximumConnectionsPerHost = 8;
     NSOperationQueue *delegateQueue = [NSOperationQueue new];
-    delegateQueue.name = @"com.pes2017.download.delegate";
+    delegateQueue.name = @"com.pes2018.download.delegate";
     delegateQueue.maxConcurrentOperationCount = 1;
     // Handle progress and redirect callbacks promptly without doing file work
     // on this queue.
@@ -400,7 +400,7 @@ static NSURL *PESResumeDataURL(void) {
     // Mark the task paused before asking NSURLSession for resume data so its
     // cancellation callback cannot be mistaken for a user cancellation.
     self.paused = YES;
-    NSString *activityName = task.originalRequest.URL.lastPathComponent ?: @"PES2017.iso";
+    NSString *activityName = task.originalRequest.URL.lastPathComponent ?: @"PES2018.iso";
 
     [self ignoreDownloadTask:task];
     [task cancelByProducingResumeData:^(NSData *resumeData) {
@@ -437,7 +437,7 @@ static NSURL *PESResumeDataURL(void) {
     if (self.task && self.task.state == NSURLSessionTaskStateSuspended) {
         self.running = YES;
         self.paused = NO;
-        NSString *activityName = self.task.originalRequest.URL.lastPathComponent ?: @"PES2017.iso";
+        NSString *activityName = self.task.originalRequest.URL.lastPathComponent ?: @"PES2018.iso";
 
         [self.task resume];
         [NSNotificationCenter.defaultCenter postNotificationName:PESDownloadStateDidChangeNotification
@@ -739,10 +739,10 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     NSError *directoryError = nil;
     if (![NSFileManager.defaultManager createDirectoryAtURL:downloads
                                 withIntermediateDirectories:YES attributes:nil error:&directoryError]) {
-        [self finish:nil digest:nil error:directoryError ?: [self error:7 text:@"สร้างโฟลเดอร์ PES2017/Downloads ไม่สำเร็จ"]];
+        [self finish:nil digest:nil error:directoryError ?: [self error:7 text:@"สร้างโฟลเดอร์ PES2018/Downloads ไม่สำเร็จ"]];
         return;
     }
-    NSString *name = [NSString stringWithFormat:@"PES2017-%@.iso", NSUUID.UUID.UUIDString];
+    NSString *name = [NSString stringWithFormat:@"PES2018-%@.iso", NSUUID.UUID.UUIDString];
     NSURL *target = [downloads URLByAppendingPathComponent:name];
     NSError *moveError = nil;
     if (![NSFileManager.defaultManager moveItemAtURL:location toURL:target error:&moveError]) {

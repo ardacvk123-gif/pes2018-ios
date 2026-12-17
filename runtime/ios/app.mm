@@ -7,7 +7,7 @@
 //   the view      a CAMetalLayer, handed to the presenter (window.cpp)
 //   the pads      GCController, polled every display frame into input.cpp
 //   the touches   the on-screen controls (touch.mm)
-//   the files     Documents/Game, visible in Files as On My iPhone/PES2017/Game
+//   the files     Documents/Game, visible in Files as On My iPhone/PES2018/Game
 //
 // There is no installer screen: the extracted disc (default.xex, every .cpk,
 // nxeart) is copied into Documents/Game with the Files app, and the app starts
@@ -198,7 +198,7 @@ namespace
                 if (![attributes[NSFileType] isEqualToString:NSFileTypeRegular])
                     continue;
                 NSDate* modified = attributes[NSFileModificationDate] ?: [NSDate dateWithTimeIntervalSince1970:0];
-                BOOL isLauncherDownload = [name hasPrefix:@"PES2017-"] && [lower hasSuffix:@".iso"];
+                BOOL isLauncherDownload = [name hasPrefix:@"PES2018-"] && [lower hasSuffix:@".iso"];
                 if (!bestPath ||
                     (isLauncherDownload && !bestIsLauncherDownload) ||
                     (isLauncherDownload == bestIsLauncherDownload && [modified compare:bestDate] == NSOrderedDescending))
@@ -1085,7 +1085,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_launcher addSubview:_posterShade];
 
     _brand = [[UILabel alloc] initWithFrame:CGRectZero];
-    _brand.text = @"PES 2017";
+    _brand.text = @"PES 2018";
     _brand.textColor = UIColor.whiteColor;
     _brand.font = [UIFont systemFontOfSize:38 weight:UIFontWeightBlack];
     _brand.adjustsFontSizeToFitWidth = YES;
@@ -1100,7 +1100,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_launcher addSubview:subtitle];
 
     UILabel* version = [[UILabel alloc] initWithFrame:CGRectZero];
-    version.text = @"●  PES2017 Launcher v1.3.1 (Thai)   ·   iOS";
+    version.text = @"●  PES2018 Launcher v1.3.1 (Thai)   ·   iOS";
     version.textColor = UIColor.whiteColor;
     version.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
     version.textAlignment = NSTextAlignmentRight;
@@ -1147,7 +1147,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_downloadPanel addSubview:_playButton];
 
     UILabel* gameTitle = [[UILabel alloc] initWithFrame:CGRectZero];
-    gameTitle.text = @"PES 2017 (Xbox 360 ISO)";
+    gameTitle.text = @"PES 2018 (Xbox 360 ISO)";
     gameTitle.textColor = UIColor.whiteColor;
     gameTitle.font = [UIFont systemFontOfSize:21 weight:UIFontWeightBold];
     gameTitle.tag = 1710;
@@ -1166,6 +1166,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [self styleLauncherButton:_downloadMainButton primary:YES];
     _downloadMainButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
     [_downloadPanel addSubview:_downloadMainButton];
+    _downloadMainButton.hidden = YES;   // PES 2018: no game download links; the player adds their own ISO in Files
 
     _downloadURLButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_downloadURLButton setTitle:@"⬇  ดาวน์โหลดสำรอง 2 · Pixeldrain" forState:UIControlStateNormal];
@@ -1173,6 +1174,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [self styleLauncherButton:_downloadURLButton primary:NO];
     _downloadURLButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [_downloadPanel addSubview:_downloadURLButton];
+    _downloadURLButton.hidden = YES;   // PES 2018: no game download links; the player adds their own ISO in Files
 
     _downloadBackupButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_downloadBackupButton setTitle:@"⬇  ดาวน์โหลดสำรอง 3 · Google Drive" forState:UIControlStateNormal];
@@ -1180,6 +1182,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [self styleLauncherButton:_downloadBackupButton primary:NO];
     _downloadBackupButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [_downloadPanel addSubview:_downloadBackupButton];
+    _downloadBackupButton.hidden = YES;   // PES 2018: no game download links; the player adds their own ISO in Files
 
     _status = [[UILabel alloc] initWithFrame:CGRectZero];
     _status.numberOfLines = 1;
@@ -1486,7 +1489,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
     NSString* message =
-        @"PES2017 Launcher v1.3.1 (Thai)\n"
+        @"PES2018 Launcher v1.3.1 (Thai)\n"
          @"Native iOS Port · รายการที่เพิ่ม/ปรับปรุงจากต้นฉบับ\n\n"
          @"• พอร์ตตัวเกมให้ทำงานบน iOS แบบ Native\n"
          @"• เพิ่ม Launcher ภาษาไทย และเมนูจัดการไฟล์เกม\n"
@@ -1496,7 +1499,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
          @"• เพิ่มนำเข้า MOD / PATCH และจัดการไฟล์เกม\n"
          @"• เพิ่มหน้าตั้งค่าเกมและการควบคุมสำหรับ iOS\n"
          @"• ปรับปรุงการตรวจสอบไฟล์ติดตั้งและการกู้คืนเมื่อเกิดข้อผิดพลาด";
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"เกี่ยวกับ PES2017"
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"เกี่ยวกับ PES2018"
         message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
@@ -1577,9 +1580,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     if ([lower hasSuffix:@".cpk"]) cpk++; if ([lower isEqualToString:@"default.xex"]) hasXex = YES; if ([lower isEqualToString:@"nxeart"]) hasNxeart = YES;
     [rows addObject:[NSString stringWithFormat:@"%@ · %.1f MB", name, double(size) / (1024.0 * 1024.0)]];
     }
-    NSString* detail = [NSString stringWithFormat:@"ตำแหน่ง: PES2017/Game\nสถานะ: %@\ndefault.xex: %@\nCPK: %lu ไฟล์\nnxeart: %@\nขนาดรวม: %.2f GB\n\n%@",
+    NSString* detail = [NSString stringWithFormat:@"ตำแหน่ง: PES2018/Game\nสถานะ: %@\ndefault.xex: %@\nCPK: %lu ไฟล์\nnxeart: %@\nขนาดรวม: %.2f GB\n\n%@",
     (hasXex && cpk > 0 && hasNxeart) ? @"พบไฟล์หลัก" : @"ไฟล์เกมยังไม่ครบ", hasXex ? @"พบ" : @"ไม่พบ", (unsigned long)cpk, hasNxeart ? @"พบ" : @"ไม่พบ", double(total) / (1024.0 * 1024.0 * 1024.0), rows.count ? [rows componentsJoinedByString:@"\n"] : @"ยังไม่มีไฟล์เกมในโฟลเดอร์นี้"];
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการไฟล์เกม PES 2017" message:detail preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการไฟล์เกม PES 2018" message:detail preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า / ติดตั้ง ISO" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseGameImage]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า MOD / PATCH" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseMods]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
@@ -1594,7 +1597,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // public iOS client or embed a secret in the IPA. Start from the public share
     // page instead; PESDownloadManager resolves supported HTTPS landing-page
     // links in-app and reports a clear error if GoFile requires browser-only JS.
-    NSURL* url = [NSURL URLWithString:@"https://gofile.io/d/JlFYY36n"];
+    NSURL* url = nil;   // PES 2018 has no download link: the player supplies their own disc image
     if (url) [self openDownloadPopup:url];
 }
 
@@ -1603,7 +1606,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // Open the Pixeldrain share page inside the in-app web popup. The page may
     // require a user gesture before it exposes the final file response; do not
     // bypass the popup with a raw API URL that can fail or lose session state.
-    NSURL* url = [NSURL URLWithString:@"https://pixeldrain.com/u/eQgC27e9"];
+    NSURL* url = nil;   // PES 2018 has no download link: the player supplies their own disc image
     if (url) [self openDownloadPopup:url];
 }
 
@@ -1616,7 +1619,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // can save an HTML interstitial or fail on the confirmation redirect.
     // The popup captures only the final HTTPS file response and its scoped
     // session headers before handing it to PESDownloadManager.
-    NSURL* url = [NSURL URLWithString:@"https://drive.google.com/file/d/1lyfGeyiBoq0a06VzwfTPyKjZJOcR-37T/view?usp=sharing"];
+    NSURL* url = nil;   // PES 2018 has no download link: the player supplies their own disc image
     if (url) [self openDownloadPopup:url];
 }
 
@@ -1695,7 +1698,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     // piece being written. The rest carries on from there next time.
     __block UIBackgroundTaskIdentifier backgroundTask = UIBackgroundTaskInvalid;
     backgroundTask = [UIApplication.sharedApplication
-        beginBackgroundTaskWithName:@"PES2017 install" expirationHandler:^{
+        beginBackgroundTaskWithName:@"PES2018 install" expirationHandler:^{
             install::CancelInstall();
             [UIApplication.sharedApplication endBackgroundTask:backgroundTask];
             backgroundTask = UIBackgroundTaskInvalid;
@@ -1816,7 +1819,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 {
     if (!_downloadManager) return;
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"ควบคุมการดาวน์โหลด"
-        message:(_downloadManager.isPaused ? @"ดาวน์โหลดถูกพักไว้" : @"กำลังดาวน์โหลด PES 2017")
+        message:(_downloadManager.isPaused ? @"ดาวน์โหลดถูกพักไว้" : @"กำลังดาวน์โหลด PES 2018")
         preferredStyle:UIAlertControllerStyleActionSheet];
     if (_downloadManager.isPaused && _downloadManager.isRunning) {
         // Resume data is still being produced; do not offer Resume until pause completes.
@@ -1958,7 +1961,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:10],
         [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-10]
     ]];
-    UILabel* title = [UILabel new]; title.text = @"การตั้งค่า PES 2017";
+    UILabel* title = [UILabel new]; title.text = @"การตั้งค่า PES 2018";
     title.font = [UIFont systemFontOfSize:23 * scale weight:UIFontWeightBold]; title.textColor = UIColor.labelColor;
     [root addArrangedSubview:title];
     UILabel* hint = [UILabel new]; hint.text = @"ปรับทุกหมวดได้ในหน้าเดียว · แตะรายการเพื่อเลือกค่า";
@@ -2381,7 +2384,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
                      copyError.localizedDescription.UTF8String);
             if (scoped) [modURL stopAccessingSecurityScopedResource];
         }
-        _status.text = [NSString stringWithFormat:@"นำเข้า MOD แล้ว %lu ไฟล์\nเก็บไว้ที่ PES2017/Mods", (unsigned long)imported];
+        _status.text = [NSString stringWithFormat:@"นำเข้า MOD แล้ว %lu ไฟล์\nเก็บไว้ที่ PES2018/Mods", (unsigned long)imported];
         _status.hidden = NO;
         [_game bringSubviewToFront:_status];
         return;
@@ -2668,7 +2671,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     paths.files = Folder(NSApplicationSupportDirectory) + "/pes17";
     paths.cache = Folder(NSCachesDirectory);
     MakeFolder(paths.files);
-    // Documents is exposed by iOS as On My iPhone/PES2017 when file sharing
+    // Documents is exposed by iOS as On My iPhone/PES2018 when file sharing
     // is enabled. Keep all user-managed content in this visible root.
     const std::string legacyGame = paths.external + "/game";
     g_gameFolder = paths.external + "/Game";
@@ -2738,7 +2741,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 handleEventsForBackgroundURLSession:(NSString *)identifier
   completionHandler:(void (^)(void))completionHandler
 {
-    if ([identifier isEqualToString:@"com.jpc.pes2017.game-download"]) {
+    if ([identifier isEqualToString:@"com.jpc.pes2018.game-download"]) {
         [[PESDownloadManager sharedManager] setBackgroundEventsCompletionHandler:completionHandler];
     } else if (completionHandler) {
         completionHandler();
