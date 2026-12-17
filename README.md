@@ -1,8 +1,8 @@
-> **PES 2018 port in progress.** This repository is being adapted from the PES 2017 iOS port to PES 2018 (Xbox 360). See [docs/PORT_2018.md](docs/PORT_2018.md). The text below still describes PES 2017.
+> **Status: early port.** The PES 2018 executable is recompiled and the app builds; first device tests are under way. See [docs/PORT_2018.md](docs/PORT_2018.md).
 
-# PES 2017 for iPhone
+# PES 2018 for iPhone
 
-**This is not a new port.** It is the existing **PES 2017 Android recompilation**
+**PES 2018 for Xbox 360, recompiled to run natively on iPhone.** It is built on the **PES 2017 Android recompilation**
 ([dzakyraf/pes2017-recomp](https://github.com/dzakyraf/pes2017-recomp)) converted to run on iPhone. All the
 hard work — recompiling the Xbox 360 game to native code, the console runtime, the Vulkan renderer, audio,
 saves and the installer — is that project's and its contributors'. This repository only adds what iOS
@@ -14,7 +14,7 @@ The source of this iOS conversion is public (the [`ios` branch](../../tree/ios))
 tweak it for their own iPhone, or finish the touch controls. Pull requests are welcome.
 
 > **Disclaimer**
-> - **No game files are provided.** You need your own copy of PES 2017 for Xbox 360 (Europe). Nothing from
+> - **No game files are provided.** You need your own copy of PES 2018 for Xbox 360. Nothing from
 >   the disc (data archives, videos, the disc image) is in this repository or in the IPA.
 > - **Only tested on an iPhone 14 Pro (A16, 6 GB, iOS 26).** Other iPhones and iPads may work, but
 >   performance and stability on them are unknown.
@@ -65,7 +65,7 @@ rough edges.
 |---|---|
 | **iPhone** | arm64, iOS 16 or newer. Tested: iPhone 14 Pro. A 6 GB+ RAM model is recommended. |
 | **Free storage** | about **7 GB** for the installed game, plus the disc image while you install from it (about 8.7 GB) |
-| **The game** | *Pro Evolution Soccer 2017* for **Xbox 360, Europe (PAL)**, as a disc image (`.iso`) or its extracted files: see [Which copy of the game](#which-copy-of-the-game) below |
+| **The game** | *Pro Evolution Soccer 2018* for **Xbox 360**, as a disc image (`.iso`) or its extracted files: see [Which copy of the game](#which-copy-of-the-game) below |
 | **A way to sideload** | AltStore Classic (2.2+), SideStore, Impactor or Xcode. See below. |
 | **Optional** | a Bluetooth controller (Xbox, PlayStation or MFi) |
 
@@ -76,15 +76,14 @@ match this:
 
 | | Required |
 |---|---|
-| **Game** | *Pro Evolution Soccer 2017* |
+| **Game** | *Pro Evolution Soccer 2018* |
 | **Platform** | **Xbox 360** (not PS3, PS4, Xbox One or PC) |
-| **Region** | **Europe / PAL** release |
+| **Region** | a **Europe / PAL** or **North America** release (the executable allows both) |
 | **Version** | the **disc release as shipped (no title update)**: title updates are not used |
-| **Title ID** | `4A3007D1` |
-| **Media ID** | `089116E0` |
+| **Title ID** | `4A3007D3` |
 | **Disc image** | a full Xbox 360 game-disc image (`.iso`, XGD3), about **8.7 GB** |
-| **`default.xex`** | **32,493,568 bytes** (about 32 MB) |
-| **`default.xex` SHA-256** | `b914ec9a1abb3a9b42a64255b6aa8ff27312da126f7c18f8c880106b832779e6` |
+| **`default.xex`** | **31,674,368 bytes** (about 30 MB) |
+| **`default.xex` SHA-256** | `57185a354d728081f88675ffeee081e1e982c6ef7cd6369db3fd9abaf6e7cc72` |
 | **Other files needed** | every `.cpk` archive on the disc (`dt00_x36.cpk`, `dt10_x36.cpk`, the `dt20_*` language packs and the rest) and `nxeart` |
 
 - **Rip your own disc.** No game files are provided here, and none are linked.
@@ -98,14 +97,14 @@ match this:
 
 ## Install the app
 
-1. Download `PES2017.ipa` from the [Releases](../../releases) page.
+1. Download `PES2018.ipa` from the [Releases](../../releases) page.
 2. Sign and install it with **AltStore Classic 2.2+**, **SideStore**, **Impactor** or **Xcode**.
    - The app asks for Apple's *increased memory limit* entitlement. Those tools keep it. **Sideloadly drops
      it**, and so do **eSign** and other on-device signers using shared or bought certificates (most of those
      certificates don't include it): the app still runs, but with about half the memory, which can mean
      crashes after a match, a white pitch or missing textures. Keep **Compressed textures** on if you use one.
 3. Open the app once. It creates its folder, which you'll see in the **Files** app under
-   **On My iPhone → PES 2017**.
+   **On My iPhone → PES 2018**.
 
 ## Add the game
 
@@ -116,8 +115,8 @@ Pick **one** of these.
 The app reads the `.iso` directly and extracts what the game needs by itself on first launch, so you don't
 need to extract anything on a PC first.
 
-1. Copy your PES 2017 Xbox 360 `.iso` into **Files → On My iPhone → PES 2017** (anywhere in that folder).
-   - From a PC: **Apple Devices** (or iTunes) → your iPhone → **Files** → **PES 2017**, drag the ISO in.
+1. Copy your PES 2018 Xbox 360 `.iso` into **Files → On My iPhone → PES 2018** (anywhere in that folder).
+   - From a PC: **Apple Devices** (or iTunes) → your iPhone → **Files** → **PES 2018**, drag the ISO in.
    - Or download it on the phone and move it there in Files.
 2. Open the app. It finds the ISO, checks it is the right version and installs the game (about 6.5 GB) into
    `game/`. A progress message shows on screen; this takes a few minutes.
@@ -130,7 +129,7 @@ need to extract anything on a PC first.
 1. Extract the disc with an **Xbox 360** ISO tool (for example `extract-xiso` or `xdvdfs`).
    > 7-Zip and Windows Explorer only see the disc's DVD-video part: the `default.xex` they show is a 16 KB
    > placeholder, not the game.
-2. Copy these into **Files → On My iPhone → PES 2017 → game** (create `game` if it isn't there):
+2. Copy these into **Files → On My iPhone → PES 2018 → game** (create `game` if it isn't there):
    - `default.xex` (about 32 MB)
    - every `.cpk` file (`dt00_x36.cpk`, `dt10_x36.cpk`, the `dt20_*` language packs and the rest)
    - `nxeart`
@@ -144,7 +143,7 @@ Connect an Xbox, PlayStation or MFi controller in iOS Bluetooth settings. The on
 themselves while a controller is connected. The controller works exactly like a pad on an Xbox 360.
 
 To remap the controller's buttons, use iOS itself: **Settings → General → Game Controller →
-Customizations**, where you can add PES 2017 for per-app mappings.
+Customizations**, where you can add PES 2018 for per-app mappings.
 
 ### Touch controls (experimental)
 
@@ -185,7 +184,7 @@ Two layouts, switched with the **PAD / GEST** button at the top:
     restores the default layout, and **DONE** saves.
 
 > **Important:** the gesture buttons press whatever the game's **Button Configuration** says. If you change
-> it in the game (Type 1, Type 2 or a custom layout), set **Settings → PES 2017 → Button type** to match.
+> it in the game (Type 1, Type 2 or a custom layout), set **Settings → PES 2018 → Button type** to match.
 
 ## Settings
 
@@ -198,7 +197,7 @@ For phones that struggle to keep a steady frame rate, choose **Settings → Perf
 
 Choosing any individual graphics/performance option changes the preset to **Custom**. Compressed textures remain enabled in all three presets to reduce memory use. These are launch-time profiles; they are not a guarantee of a particular FPS on every iPhone.
 
-The more detailed **touch-control** options (button mapping, swipe actions, gesture timing, joystick and button layout) remain in the iPhone's **Settings app → PES 2017**. Changes made there are read when the app starts, so close the app fully (swipe it away) and reopen it after changing those options.
+The more detailed **touch-control** options (button mapping, swipe actions, gesture timing, joystick and button layout) remain in the iPhone's **Settings app → PES 2018**. Changes made there are read when the app starts, so close the app fully (swipe it away) and reopen it after changing those options.
 
 ### Picture
 
@@ -247,7 +246,7 @@ The more detailed **touch-control** options (button mapping, swipe actions, gest
 
 ## Files and folders
 
-What you see in **Files → On My iPhone → PES 2017**:
+What you see in **Files → On My iPhone → PES 2018**:
 
 | Folder / file | What it is |
 |---|---|
@@ -256,7 +255,7 @@ What you see in **Files → On My iPhone → PES 2017**:
 | `saves/` | Your saves (Master League, Become a Legend, edit data, system data), one folder per save |
 | `backups/` | Dated copies of `saves/` |
 | `patches/` | Drop-box for option files and mods (see below) |
-| `pes17.log` | The log of the last session: useful for bug reports |
+| `Logs/pes18.log` | The log of the last session: useful for bug reports |
 | `env_override` | Optional: advanced `PES17_*` switches, one `NAME=value` per line, for testing |
 | `*.iso` | Your disc image, if you installed from one: safe to delete once the game works |
 
@@ -292,31 +291,18 @@ You can **leave parts out**, for example faces or stadiums to save space. You do
 To remove a patch, delete `game/mods/DpFileList.bin` (and the archives next to it). The game then loads
 as it came. If the game ever stays on a black loading screen after adding a patch, do this first.
 
-#### Tested: TheViper12 PES 2017 Xbox 360 patch 6.0.1
+#### Patches
 
-Tested on an iPhone 14 Pro with the original v1.00 game (no title update):
+No PES 2018 patch has been tested with this port yet.
 
-| Part | Used |
-|---|---|
-| Kits (`Version Kits.cpk`) | Yes |
-| `DpFileList.bin` (the patch's list of archives) | Yes |
-| Option file `EDIT00000000` (teams, transfers, names) | Yes |
-| Faces 1 and 2, Boots, Adboard, Stadium | Left out, to save space |
-| Data packs (`dt80_100U_x36.cpk`, `dt80_200U_x36.cpk`, `dt80_300U_x36.cpk`) | **Leave out**: see below |
-
-With the parts marked **Yes**, the patch loads, the updated leagues and badges show, and matches play. **Don't copy the three `dt80` data
-packs**: with them, matches stall after the walk-out (empty pitch, loading spinner). They are the patch's
-versions of Konami's official data packs, which most likely need the game's title update that this port
-doesn't run. Leaving them out is enough: you can keep the patch's own `DpFileList.bin`, and the game skips
-what isn't installed. The patch belongs to its author: get it from their release, not from here.
 
 #### Other patches
 
-Other **Xbox 360** PES 2017 patches should work the same way (archives listed in a `DpFileList.bin`,
+Other **Xbox 360** PES 2018 patches should work the same way (archives listed in a `DpFileList.bin`,
 option files, or replacement files), but only the patch above has been tested. A patch, or part of one, that
 needs the game's **title update** may not load or may stall, as this port runs the original v1.00
 (official data packs, `dt80_*.cpk`, are the usual case). If one doesn't work, open an
-issue with the patch's name and your `pes17.log`: the log shows which files the game asked for and didn't
+issue with the patch's name and your `Logs/pes18.log`: the log shows which files the game asked for and didn't
 find.
 
 ## Updating
@@ -326,57 +312,32 @@ folder, including the installed game and your saves. Updating keeps them.
 
 ## What's new
 
-**v1.3.1**
-- **Fixes the crash at launch on iOS 27** (the app closed straight away, before writing a log). iOS 27 needs
-  apps to use its newer window setup; the app now does.
-
-**v1.3**
-- **Fixed joystick** option (Settings): the stick stays put instead of following your thumb.
-- **Easier resizing:** SIZE − / + buttons in EDIT for any button, and the joystick and the skill swipe area
-  can now be moved and resized too (the STICK and SKILLS handles).
-- **Graphics settings:** anti-aliasing Off / On / 4x, dynamic resolution, crowd on/off.
-- **Swipe ring words** fit on one line (shorter names, e.g. LFT PASS / CROSS, L SHOT, FNSSE).
-- **eSign / shared certificates** noted in the install guide (they usually drop the memory permission).
-
-**v1.2**
-- **Simpler set pieces:** one **SET** button replaces the six chips. With your ball the big buttons work as
-  normal and TAKER, GUIDE, FIX, MOD, CAM and the d-pad appear; with theirs, the wall's controls (STAY DOWN,
-  NEAR POST, JUMP, CHARGE) and the marking strategies.
-
-**v1.1**
-- **Fixed: the game closing when you leave the app.** Going to the home screen or another app mid-game
-  could make iOS shut the game down. It now pauses properly in the background and carries on when you return.
-- **Fixed: THROUGH** only pressed once you let go, so holding it never built power. It now works like PASS.
-- **Set-piece controls (experimental):** chips for each kind of set piece, with the extra buttons it needs.
-- **Swipe rings:** each button's swipe options sit in a compact ring around it, shown all the time
-  (Settings → Always show swipe rings), with a firm vibration when a swipe registers.
-- **Swipe timing:** Gesture window now 200–800 ms, 500 ms by default, so a slight pause before swiping still
-  counts as a swipe.
-- **Community patches** (optional, not included): the tested setup and how to leave parts out are in
-  [Patches](#optional-community-patches).
-
-**v1.0**: first release.
+**v1.0.0** (first PES 2018 build)
+- PES 2018's Xbox 360 executable recompiled for iPhone, on the PES 2017 port's runtime.
+- New launcher: night-pitch design, a game-status card and an install page (choose the ISO in Files, an
+  ISO cut into numbered pieces, or a download from your own link).
+- PLAY needs a launcher key (`JPCPhone.key` or a `PES18-` code) from the developer.
 
 ## Troubleshooting
 
 | Problem | Try |
 |---|---|
 | "Not enough disk space" on first launch | Free up space: the install needs about 7 GB on top of the ISO. |
-| "Wrong disc" / "not the version" / it won't install | It must be the **Xbox 360 Europe** disc release: compare your `default.xex` with the size and SHA-256 in [Which copy of the game](#which-copy-of-the-game). |
-| Crashes, missing textures | Check your sideloading tool kept the memory entitlement (not Sideloadly, and not inside LiveContainer: `pes17.log` warns when the app gets under 3.5 GB). Try Compressed textures on, Anti-aliasing off. |
+| "Wrong disc" / "not the version" / it won't install | It must be the **Xbox 360** disc release: compare your `default.xex` with the size and SHA-256 in [Which copy of the game](#which-copy-of-the-game). |
+| Crashes, missing textures | Check your sideloading tool kept the memory entitlement (not Sideloadly, and not inside LiveContainer: `Logs/pes18.log` warns when the app gets under 3.5 GB). Try Compressed textures on, Anti-aliasing off. |
 | The game closes when you leave the app | Fixed in v1.1: update. |
 | Older or 4 GB iPhones (iPhone 11 and similar) | Resolution → Performance, Anti-aliasing off, Compressed textures on. Untested: share your log either way. |
 | Low frame rate or heat | Frame rate → 30 + frame generation, Anti-aliasing off, Resolution → Native. Low Power Mode slows the game. |
 | Touch buttons do the wrong thing | Set **Button type** to match the game's Button Configuration. |
 | Defending/attacking labels are swapped | Switch **My team** (Home/Away). |
 | Black loading screen after adding a patch | Delete `game/mods/DpFileList.bin` to boot without it, then check the patch is the Xbox 360 version. |
-| Anything else | Open an issue and attach `pes17.log` from Files → PES 2017. |
+| Anything else | Open an issue and attach `Logs/pes18.log` from Files → PES 2018. |
 
 ## Building it yourself
 
 The IPA is built on GitHub Actions (macOS runner) by `.github/workflows/ios.yml`. In a fork:
 
-1. Add a repository secret **`GAME_URL`**: a direct or Google Drive link to the Europe Xbox 360 release's
+1. Add a repository secret **`GAME_URL`**: a direct or Google Drive link to the Xbox 360 release's
    `default.xex` (about 32 MB). Only that file is used by the build. Keep the link private.
 2. For a public fork, also add **`RELEASE_TOKEN`** (a fine-grained token with *Contents: read and write* on a
    private repository) and **`RELEASE_REPO`** (that repository, `owner/name`). The IPA and the compiled game
