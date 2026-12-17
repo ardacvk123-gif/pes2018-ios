@@ -663,6 +663,9 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 }
 
 // ---- the view the game draws into ---------------------------------------------
+// The PES 2018 launcher accent colour (#C6FF3D).
+static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.239 alpha:1]; }
+
 @interface PESGameView : UIView
 @end
 
@@ -1081,7 +1084,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 
     _posterShade = [[UIView alloc] initWithFrame:_launcher.bounds];
     _posterShade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _posterShade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.30];
+    _posterShade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.0];   // the night-pitch artwork carries its own vignette
     [_launcher addSubview:_posterShade];
 
     _brand = [[UILabel alloc] initWithFrame:CGRectZero];
@@ -1093,69 +1096,75 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     [_launcher addSubview:_brand];
 
     UILabel* subtitle = [[UILabel alloc] initWithFrame:CGRectZero];
-    subtitle.text = @"PRO EVOLUTION SOCCER";
-    subtitle.textColor = UIColor.whiteColor;
+    subtitle.text = @"Xbox 360 · iOS Native Port · ภาษาไทย";
+    subtitle.textColor = [UIColor colorWithRed:0.80 green:0.93 blue:0.86 alpha:0.85];
     subtitle.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
     subtitle.tag = 1702;
     [_launcher addSubview:subtitle];
 
+    // The lime accent bar under the title.
+    UIView* accent = [[UIView alloc] initWithFrame:CGRectZero];
+    accent.backgroundColor = PESLime();
+    accent.tag = 1704;
+    [_launcher addSubview:accent];
+
     UILabel* version = [[UILabel alloc] initWithFrame:CGRectZero];
-    version.text = @"●  PES2018 Launcher v1.3.1 (Thai)   ·   iOS";
-    version.textColor = UIColor.whiteColor;
+    version.text = @"PES2018 Launcher v0.1 (Thai) · iOS";
+    version.textColor = [UIColor colorWithRed:0.60 green:0.68 blue:0.73 alpha:1];
     version.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
-    version.textAlignment = NSTextAlignmentRight;
+    version.textAlignment = NSTextAlignmentLeft;
     version.tag = 1703;
     [_launcher addSubview:version];
 
     _filesButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_filesButton setTitle:@"▱  จัดการไฟล์เกม" forState:UIControlStateNormal];
+    [_filesButton setTitle:@"📁  ไฟล์เกม" forState:UIControlStateNormal];
     [_filesButton addTarget:self action:@selector(showGameManager) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_filesButton primary:NO];
+    [self styleGlassButton:_filesButton];
     [_launcher addSubview:_filesButton];
 
     _settingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_settingsButton setTitle:@"⚙  ตั้งค่า" forState:UIControlStateNormal];
     [_settingsButton addTarget:self action:@selector(showLauncherSettings) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_settingsButton primary:NO];
+    [self styleGlassButton:_settingsButton];
     [_launcher addSubview:_settingsButton];
 
     _aboutButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_aboutButton setTitle:@"ⓘ  เกี่ยวกับ" forState:UIControlStateNormal];
     [_aboutButton addTarget:self action:@selector(showAbout) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_aboutButton primary:NO];
+    [self styleGlassButton:_aboutButton];
     [_launcher addSubview:_aboutButton];
 
     _bugReportButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_bugReportButton setTitle:@"🐞  แจ้งบัค" forState:UIControlStateNormal];
     [_bugReportButton addTarget:self action:@selector(showBugReport) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_bugReportButton primary:NO];
+    [self styleGlassButton:_bugReportButton];
     [_launcher addSubview:_bugReportButton];
 
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_playButton setTitle:@"▶  PLAY GAME" forState:UIControlStateNormal];
+    [_playButton setTitle:@"▶  เล่นเกม" forState:UIControlStateNormal];
     [_playButton addTarget:self action:@selector(playGame) forControlEvents:UIControlEventTouchUpInside];
     _playButton.hidden = YES; // shown only after a complete game install is verified
-    [self styleLauncherButton:_playButton primary:YES];
+    [self stylePlayButton:_playButton];
 
     _downloadPanel = [[UIView alloc] initWithFrame:CGRectZero];
-    _downloadPanel.backgroundColor = [UIColor colorWithRed:0.015 green:0.035 blue:0.075 alpha:0.94];
-    _downloadPanel.layer.cornerRadius = 14;
-    _downloadPanel.layer.borderWidth = 1.2;
-    _downloadPanel.layer.borderColor = [UIColor colorWithRed:0.10 green:0.55 blue:0.95 alpha:0.85].CGColor;
+    _downloadPanel.backgroundColor = [UIColor colorWithRed:0.024 green:0.071 blue:0.047 alpha:0.70];
+    _downloadPanel.layer.cornerRadius = 18;
+    _downloadPanel.layer.borderWidth = 1.0;
+    _downloadPanel.layer.borderColor = [PESLime() colorWithAlphaComponent:0.28].CGColor;
     [_launcher addSubview:_downloadPanel];
-    // Keep PLAY inside the panel hierarchy so the panel cannot cover its hit area.
-    [_downloadPanel addSubview:_playButton];
+    // PLAY sits on the left, under the title; the panel on the right never overlaps it.
+    [_launcher addSubview:_playButton];
 
     UILabel* gameTitle = [[UILabel alloc] initWithFrame:CGRectZero];
-    gameTitle.text = @"PES 2018 (Xbox 360 ISO)";
+    gameTitle.text = @"สถานะเกม";
     gameTitle.textColor = UIColor.whiteColor;
     gameTitle.font = [UIFont systemFontOfSize:21 weight:UIFontWeightBold];
     gameTitle.tag = 1710;
     [_downloadPanel addSubview:gameTitle];
 
     _downloadInfo = [[UILabel alloc] initWithFrame:CGRectZero];
-    _downloadInfo.text = @"รูปแบบ: ISO   ·   ภาษา: ไทย / English   ·   iOS Native Port";
-    _downloadInfo.textColor = [UIColor colorWithWhite:0.88 alpha:1];
+    _downloadInfo.text = @"ISO ของคุณเองผ่านแอป Files";
+    _downloadInfo.textColor = [UIColor colorWithRed:0.74 green:0.80 blue:0.87 alpha:1];
     _downloadInfo.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     _downloadInfo.numberOfLines = 2;
     [_downloadPanel addSubview:_downloadInfo];
@@ -1183,6 +1192,11 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _downloadBackupButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [_downloadPanel addSubview:_downloadBackupButton];
     _downloadBackupButton.hidden = YES;   // PES 2018: no game download links; the player adds their own ISO in Files
+
+    UILabel* statusRows = [[UILabel alloc] initWithFrame:CGRectZero];
+    statusRows.numberOfLines = 0;
+    statusRows.tag = 1720;
+    [_downloadPanel addSubview:statusRows];
 
     _status = [[UILabel alloc] initWithFrame:CGRectZero];
     _status.numberOfLines = 1;
@@ -1339,48 +1353,52 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     }
     [_thermalHUD applySettings];
 
-    _brand.font = [UIFont systemFontOfSize:MIN(52.0, MAX(27.0, 38.0 * scale))
-                                    weight:UIFontWeightBlack];
-    _brand.frame = CGRectMake(edgeX + usableW * 0.02, edgeTop,
-                              usableW * 0.42, 46.0 * scale);
+    // Two columns: title, PLAY and the menu on the left; the game-status card on the right.
+    const CGFloat colGap = 18.0 * scale;
+    const CGFloat panelW = MIN(330.0 * scale, usableW * 0.38);
+    const CGFloat leftW = usableW - panelW - colGap;
+    const CGFloat leftX = edgeX + 14.0 * scale;
+
+    _brand.font = [UIFont systemFontOfSize:MIN(64.0, MAX(34.0, 54.0 * scale)) weight:UIFontWeightBlack];
+    _brand.frame = CGRectMake(leftX, edgeTop + 22.0 * scale, leftW * 0.92, 58.0 * scale);
+    UIView* accent = [_launcher viewWithTag:1704];
+    accent.frame = CGRectMake(leftX + 2.0 * scale, CGRectGetMaxY(_brand.frame) + 8.0 * scale, 72.0 * scale, 5.0 * scale);
+    accent.layer.cornerRadius = 2.5 * scale;
     UILabel* subtitle = (UILabel*)[_launcher viewWithTag:1702];
-    subtitle.font = [UIFont systemFontOfSize:MAX(9.0, 12.0 * scale) weight:UIFontWeightBold];
-    subtitle.frame = CGRectMake(edgeX + usableW * 0.025, CGRectGetMaxY(_brand.frame) - 2.0 * scale,
-                                usableW * 0.40, 19.0 * scale);
+    subtitle.font = [UIFont systemFontOfSize:MAX(9.0, 12.0 * scale) weight:UIFontWeightMedium];
+    subtitle.frame = CGRectMake(leftX + 2.0 * scale, CGRectGetMaxY(accent.frame) + 7.0 * scale, leftW * 0.92, 18.0 * scale);
     UILabel* version = (UILabel*)[_launcher viewWithTag:1703];
-    version.font = [UIFont systemFontOfSize:MAX(8.0, 11.0 * scale) weight:UIFontWeightSemibold];
-    version.frame = CGRectMake(w - edgeRight - usableW * 0.43, edgeTop + 2.0 * scale,
-                               usableW * 0.43, 25.0 * scale);
+    version.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightMedium];
+    version.frame = CGRectMake(leftX, h - edgeBottom - 18.0 * scale, leftW, 16.0 * scale);
 
-    const CGFloat headerBottom = MAX(CGRectGetMaxY(subtitle.frame), CGRectGetMaxY(version.frame));
-    const CGFloat menuTop = headerBottom + 10.0 * scale;
-    const CGFloat menuH = MIN(compact ? 45.0 * scale : 58.0 * scale,
-                              MAX(36.0 * scale, h * 0.105));
-    const CGFloat gap = MAX(6.0 * scale, usableW * 0.012);
-    const CGFloat menuW = (usableW - gap * 3.0) / 4.0;
+    const CGFloat playW = MIN(250.0 * scale, leftW * 0.62);
+    const CGFloat playH = (compact ? 46.0 : 54.0) * scale;
+    const CGFloat playY = MAX(CGRectGetMaxY(subtitle.frame) + 22.0 * scale, h * 0.42);
+    _playButton.frame = CGRectMake(leftX, playY, playW, playH);
+    _playButton.titleLabel.font = [UIFont systemFontOfSize:MAX(15.0, 20.0 * scale) weight:UIFontWeightHeavy];
+    _playButton.layer.cornerRadius = 14.0 * scale;
 
-    _filesButton.frame = CGRectMake(edgeX, menuTop, menuW, menuH);
-    _settingsButton.frame = CGRectMake(edgeX + (menuW + gap), menuTop, menuW, menuH);
-    _aboutButton.frame = CGRectMake(edgeX + (menuW + gap) * 2.0, menuTop, menuW, menuH);
-    _bugReportButton.frame = CGRectMake(edgeX + (menuW + gap) * 3.0, menuTop, menuW, menuH);
-    const CGFloat panelTop = menuTop + menuH + 10.0 * scale;
-    const CGFloat panelBottom = MAX(8.0 * scale, edgeBottom);
-    const CGFloat panelH = MAX(118.0 * scale, h - panelTop - panelBottom);
-    _downloadPanel.frame = CGRectMake(edgeX, panelTop, usableW, panelH);
-    // Put a larger PLAY button in the open lower-right area of the panel,
-    // matching the requested blue-marked location and avoiding the progress bar.
-    const CGFloat playW = MIN(190.0 * scale, usableW * 0.30);
-    const CGFloat playH = 46.0 * scale;
-    // Keep PLAY inside the panel even on the shortest landscape layouts.
-    // The former fixed offset could place its top above the panel on compact phones.
-    const CGFloat playY = MAX(8.0 * scale, MIN(panelH - playH - 8.0 * scale,
-                                               panelH - 136.0 * scale));
-    _playButton.frame = CGRectMake(usableW - playW - 18.0 * scale,
-                                   playY, playW, playH);
-    [_downloadPanel bringSubviewToFront:_playButton];
+    // The menu sits under PLAY, or takes its place while PLAY is hidden (no game installed yet).
+    const CGFloat menuGap = 9.0 * scale;
+    const CGFloat menuH = (compact ? 34.0 : 38.0) * scale;
+    const CGFloat menuW = MIN(112.0 * scale, (leftW - 14.0 * scale - menuGap * 3.0) / 4.0);
+    const CGFloat menuTop = _playButton.hidden ? playY : CGRectGetMaxY(_playButton.frame) + 12.0 * scale;
+    NSArray<UIButton*>* menu = @[_settingsButton, _filesButton, _aboutButton, _bugReportButton];
+    for (NSUInteger i = 0; i < menu.count; i++) {
+        menu[i].frame = CGRectMake(leftX + (menuW + menuGap) * i, menuTop, menuW, menuH);
+        menu[i].titleLabel.font = [UIFont systemFontOfSize:MAX(10.0, 12.0 * scale) weight:UIFontWeightSemibold];
+        menu[i].titleLabel.adjustsFontSizeToFitWidth = YES;
+        menu[i].titleLabel.minimumScaleFactor = 0.7;
+        menu[i].layer.cornerRadius = 11.0 * scale;
+    }
+
+    const CGFloat panelTop = edgeTop + 22.0 * scale;
+    const CGFloat panelH = MAX(150.0 * scale, h - panelTop - MAX(20.0 * scale, edgeBottom + 12.0 * scale));
+    _downloadPanel.frame = CGRectMake(w - edgeRight - panelW, panelTop, panelW, panelH);
+    _downloadPanel.layer.cornerRadius = 18.0 * scale;
 
     const CGFloat pad = (compact ? 9.0 : 13.0) * scale;
-    const CGFloat innerW = MAX(1.0, usableW - pad * 2.0);
+    const CGFloat innerW = MAX(1.0, panelW - pad * 2.0);
     const CGFloat titleH = (compact ? 20.0 : 25.0) * scale;
     ((UILabel*)[_downloadPanel viewWithTag:1710]).font =
         [UIFont systemFontOfSize:MAX(11.0, 17.0 * scale) weight:UIFontWeightBold];
@@ -1442,8 +1460,86 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         [_downloadPanel bringSubviewToFront:button];
     }
 
+    // The status rows fill the space the (hidden) download links used.
+    UILabel* statusRows = (UILabel*)[_downloadPanel viewWithTag:1720];
+    statusRows.frame = CGRectMake(pad, actionY, innerW, MAX(1.0, controlsY - 40.0 * scale - actionY));
+    [self refreshStatusRows:statusRows width:innerW scale:scale];
+
     _chooseISO.frame = CGRectZero;
     _modsButton.frame = CGRectZero;
+}
+
+// One line per check, value right-aligned: xex, CPKs, saves, picture, controller.
+- (void)refreshStatusRows:(UILabel*)label width:(CGFloat)width scale:(CGFloat)scale
+{
+    if (!label) return;
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSString* root = [NSString stringWithUTF8String:g_gameFolder.c_str()];
+    NSUInteger cpk = 0; BOOL hasXex = NO;
+    for (NSString* name in [fm contentsOfDirectoryAtPath:root error:nil] ?: @[]) {
+        NSString* lower = name.lowercaseString;
+        if ([lower hasSuffix:@".cpk"]) cpk++;
+        if ([lower isEqualToString:@"default.xex"]) hasXex = YES;
+    }
+    NSString* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    BOOL hasSaves = [[fm contentsOfDirectoryAtPath:[docs stringByAppendingPathComponent:@"saves"] error:nil] count] > 0;
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    NSString* res = [d stringForKey:@"resolution"] ?: @"native";
+    NSString* resName = [res isEqualToString:@"sharp"] ? @"Sharp" : [res isEqualToString:@"performance"] ? @"ประหยัด" : @"Native";
+    NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
+    const BOOL pad = GCController.controllers.count > 0;
+
+    UIColor* lime = PESLime();
+    UIColor* plain = [UIColor colorWithWhite:0.92 alpha:1];
+    UIColor* dim = [UIColor colorWithRed:0.74 green:0.80 blue:0.87 alpha:1];
+    NSArray* rows = @[
+        @[@"default.xex", hasXex ? @"✓ พบแล้ว" : @"ยังไม่พบ", hasXex ? lime : dim],
+        @[@"ไฟล์ CPK", cpk ? [NSString stringWithFormat:@"%lu ไฟล์", (unsigned long)cpk] : @"ยังไม่พบ", cpk ? lime : dim],
+        @[@"เซฟเกม", hasSaves ? @"มีเซฟ" : @"ยังไม่มี", hasSaves ? lime : dim],
+        @[@"ความละเอียด", [NSString stringWithFormat:@"%@ · %@ fps", resName, rate], plain],
+        @[@"จอย", pad ? @"เชื่อมต่อแล้ว" : @"ไม่ได้เชื่อมต่อ", pad ? lime : dim],
+    ];
+    NSMutableParagraphStyle* para = [NSMutableParagraphStyle new];
+    para.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentRight location:width options:@{}]];
+    para.paragraphSpacing = 9.0 * scale;
+    UIFont* font = [UIFont systemFontOfSize:MAX(10.0, 12.5 * scale) weight:UIFontWeightMedium];
+    UIFont* bold = [UIFont systemFontOfSize:MAX(10.0, 12.5 * scale) weight:UIFontWeightBold];
+    NSMutableAttributedString* text = [NSMutableAttributedString new];
+    for (NSArray* row in rows) {
+        if (text.length) [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]];
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:[row[0] stringByAppendingString:@"\t"]
+            attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: plain}]];
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:row[1]
+            attributes:@{NSFontAttributeName: bold, NSForegroundColorAttributeName: row[2]}]];
+    }
+    [text addAttribute:NSParagraphStyleAttributeName value:para range:NSMakeRange(0, text.length)];
+    label.attributedText = text;
+}
+
+- (void)styleGlassButton:(UIButton*)button
+{
+    [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    button.backgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
+    button.layer.cornerRadius = 11;
+    button.layer.borderWidth = 1;
+    button.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
+    button.layer.shadowOpacity = 0;
+    button.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    button.adjustsImageWhenHighlighted = NO;
+}
+
+- (void)stylePlayButton:(UIButton*)button
+{
+    [button setTitleColor:[UIColor colorWithRed:0.0 green:0.40 blue:0.13 alpha:1] forState:UIControlStateNormal];
+    button.backgroundColor = PESLime();
+    button.layer.cornerRadius = 14;
+    button.layer.borderWidth = 0;
+    button.layer.shadowColor = PESLime().CGColor;
+    button.layer.shadowOpacity = 0.45;
+    button.layer.shadowRadius = 15;
+    button.layer.shadowOffset = CGSizeZero;
+    button.titleLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightHeavy];
+    button.adjustsImageWhenHighlighted = NO;
 }
 - (void)launcherButtonDown:(UIButton*)button
 {
@@ -2444,7 +2540,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
             _downloadMainButton.hidden = YES;
             _downloadBackupButton.hidden = YES;
             _downloadURLButton.hidden = YES;
-            _playButton.hidden = NO;
+            _playButton.hidden = NO; [self.view setNeedsLayout];
             [_waitForFiles invalidate]; _waitForFiles = nil;
             _status.text = @"🟢 ไฟล์เกมพร้อมแล้ว · กด PLAY GAME เพื่อเริ่ม";
             _status.textColor = [UIColor colorWithRed:0.35 green:1.0 blue:0.48 alpha:1.0];
@@ -2551,7 +2647,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
     _downloadMainButton.hidden = NO;
     _downloadBackupButton.hidden = NO;
     _downloadURLButton.hidden = NO;
-    _playButton.hidden = YES;
+    _playButton.hidden = YES; [self.view setNeedsLayout];
     _status.text = @"🔴 ตรวจไม่พบไฟล์เกม · เลือกดาวน์โหลดหรือนำเข้า ISO";
     _status.textColor = UIColor.whiteColor;
     _status.hidden = NO;
