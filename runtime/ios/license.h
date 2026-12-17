@@ -93,54 +93,33 @@ static inline BOOL PESHasValidKey(NSString** holder, NSString** why)
 // `done` runs on the main queue with nil when no server answered.
 static inline void PESNetworkTime(void (^done)(NSDate* now))
 {
-    NSArray<NSString*>* hosts = @[@"https://www.apple.com", @"https://www.google.com", @"https://www.cloudflare.com"];
-    __block void (^tryHost)(NSUInteger);
-    __block __weak void (^weakTry)(NSUInteger);
-    weakTry = tryHost = ^(NSUInteger i) {
-        if (i >= hosts.count) { dispatch_async(dispatch_get_main_queue(), ^{ done(nil); }); return; }
-        NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:hosts[i]]];
-        request.HTTPMethod = @"HEAD";
-        request.timeoutInterval = 8;
-        request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
-        [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData*, NSURLResponse* response, NSError*) {
-            NSString* header = [(NSHTTPURLResponse*)response isKindOfClass:NSHTTPURLResponse.class]
-                ? ((NSHTTPURLResponse*)response).allHeaderFields[@"Date"] : nil;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSDate* date = nil;
+        for (NSString* host in @[@"https://www.apple.com", @"https://www.google.com", @"https://www.cloudflare.com"]) {
+            NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:host]];
+            request.HTTPMethod = @"HEAD";
+            request.timeoutInterval = 8;
+            request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+            __block NSString* header = nil;
+            dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+            [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData*, NSURLResponse* response, NSError*) {
+                if ([response isKindOfClass:NSHTTPURLResponse.class])
+                    header = ((NSHTTPURLResponse*)response).allHeaderFields[@"Date"];
+                dispatch_semaphore_signal(answered);
+            }] resume];
+            dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC));
+            if (!header) continue;
             NSDateFormatter* f = [NSDateFormatter new];
             f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
             f.dateFormat = @"EEE, dd MMM yyyy HH:mm:ss zzz";
-            NSDate* date = header ? [f dateFromString:header] : nil;
-            if (!date) { void (^next)(NSUInteger) = weakTry; if (next) next(i + 1); return; }
+            if ((date = [f dateFromString:header])) break;
+        }
+        if (date) {
             NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
             NSDate* seen = [d objectForKey:@"key_latest_time"];
             if ([seen isKindOfClass:NSDate.class] && [seen compare:date] == NSOrderedDescending) date = seen;
             [d setObject:date forKey:@"key_latest_time"];
-            dispatch_async(dispatch_get_main_queue(), ^{ done(date); });
-        }] resume];
-    };
-    tryHost(0);
-}
-
-// A key sent as one line (the key maker page's "PES18-..." code): decodes it, checks it and,
-// when good, saves it as Documents/JPCPhone.key.
-static inline BOOL PESSaveKeyCode(NSString* code, NSString** holder, NSString** why)
-{
-    NSString* c = [code stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (![c hasPrefix:@"PES18-"]) { if (why) *why = @"โค้ดกุญแจต้องขึ้นต้นด้วย PES18-"; return NO; }
-    NSMutableString* b = [[c substringFromIndex:6] mutableCopy];
-    [b replaceOccurrencesOfString:@"-" withString:@"+" options:0 range:NSMakeRange(0, b.length)];
-    [b replaceOccurrencesOfString:@"_" withString:@"/" options:0 range:NSMakeRange(0, b.length)];
-    while (b.length % 4) [b appendString:@"="];
-    NSData* data = [[NSData alloc] initWithBase64EncodedString:b options:NSDataBase64DecodingIgnoreUnknownCharacters];
-    if (!data) { if (why) *why = @"โค้ดกุญแจไม่ครบหรือพิมพ์ผิด"; return NO; }
-    NSString* tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:kPESKeyFileName];
-    [data writeToFile:tmp atomically:YES];
-    BOOL ok = PESCheckKeyFile(tmp, holder, why);
-    if (ok) {
-        NSString* target = PESKeyCandidates().firstObject;
-        [NSFileManager.defaultManager removeItemAtPath:target error:nil];
-        ok = [data writeToFile:target atomically:YES];
-        if (!ok && why) *why = @"บันทึกไฟล์กุญแจไม่สำเร็จ";
-    }
-    [NSFileManager.defaultManager removeItemAtPath:tmp error:nil];
-    return ok;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ done(date); });
+    });
 }
