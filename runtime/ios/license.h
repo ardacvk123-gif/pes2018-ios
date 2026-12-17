@@ -24,7 +24,9 @@ static inline NSArray<NSString*>* PESKeyCandidates()
 }
 
 // Checks one key file. On success `holder` is its name; otherwise `why` says what is wrong (Thai).
-static inline BOOL PESCheckKeyFile(NSString* path, NSString** holder, NSString** why)
+// `now` is the time to judge expiry by (network time when known); nil uses the device clock.
+// `expires` gets the key's expiry text ("never" or YYYY-MM-DD) once the signature checks out.
+static inline BOOL PESCheckKeyFileAt(NSString* path, NSString** holder, NSString** why, NSDate* now, NSString** expires)
 {
     NSString* text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
     if (!text) { if (why) *why = @"ไม่พบไฟล์กุญแจ JPCPhone.key"; return NO; }
@@ -47,31 +49,75 @@ static inline BOOL PESCheckKeyFile(NSString* path, NSString** holder, NSString**
     if (key) CFRelease(key);
     if (!ok) { if (why) *why = @"ไฟล์กุญแจไม่ถูกต้อง (ลายเซ็นไม่ผ่าน)"; return NO; }
 
-    NSString* expires = [lines[2] substringFromIndex:9];
-    if (![expires isEqualToString:@"never"]) {
+    NSString* expiry = [lines[2] substringFromIndex:9];
+    if (expires) *expires = expiry;
+    if (![expiry isEqualToString:@"never"]) {
         NSDateFormatter* f = [NSDateFormatter new];
         f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
         f.calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
         f.dateFormat = @"yyyy-MM-dd";
-        NSDate* end = [f dateFromString:expires];
-        if (!end || [[end dateByAddingTimeInterval:86400] compare:[NSDate date]] != NSOrderedDescending)
-        { if (why) *why = [NSString stringWithFormat:@"ไฟล์กุญแจหมดอายุแล้ว (%@)", expires]; return NO; }
+        NSDate* end = [f dateFromString:expiry];
+        if (!end || [[end dateByAddingTimeInterval:86400] compare:(now ?: [NSDate date])] != NSOrderedDescending)
+        { if (why) *why = [NSString stringWithFormat:@"ไฟล์กุญแจหมดอายุแล้ว (%@)", expiry]; return NO; }
     }
     if (holder) *holder = [lines[1] substringFromIndex:6];
     return YES;
 }
 
-// The first valid key among the candidates.
-static inline BOOL PESHasValidKey(NSString** holder, NSString** why)
+static inline BOOL PESCheckKeyFile(NSString* path, NSString** holder, NSString** why)
+{
+    return PESCheckKeyFileAt(path, holder, why, nil, nil);
+}
+
+// The first valid key among the candidates, judged at `now` (nil: the device clock).
+static inline BOOL PESHasValidKeyAt(NSString** holder, NSString** why, NSDate* now, NSString** expires)
 {
     NSString* firstWhy = nil;
     for (NSString* path in PESKeyCandidates()) {
         NSString* reason = nil;
-        if (PESCheckKeyFile(path, holder, &reason)) return YES;
+        if (PESCheckKeyFileAt(path, holder, &reason, now, expires)) return YES;
         if (!firstWhy || [firstWhy hasPrefix:@"ไม่พบ"]) firstWhy = reason;
     }
     if (why) *why = firstWhy;
     return NO;
+}
+
+static inline BOOL PESHasValidKey(NSString** holder, NSString** why)
+{
+    return PESHasValidKeyAt(holder, why, nil, nil);
+}
+
+// The time from the network, so a key's expiry cannot be dodged by setting the phone's date
+// back: the Date header of an HTTPS reply (Apple's, then Google's, then Cloudflare's). The
+// latest time ever seen is kept, so a clock set back after a check does not help either.
+// `done` runs on the main queue with nil when no server answered.
+static inline void PESNetworkTime(void (^done)(NSDate* now))
+{
+    NSArray<NSString*>* hosts = @[@"https://www.apple.com", @"https://www.google.com", @"https://www.cloudflare.com"];
+    __block void (^tryHost)(NSUInteger);
+    __block __weak void (^weakTry)(NSUInteger);
+    weakTry = tryHost = ^(NSUInteger i) {
+        if (i >= hosts.count) { dispatch_async(dispatch_get_main_queue(), ^{ done(nil); }); return; }
+        NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:hosts[i]]];
+        request.HTTPMethod = @"HEAD";
+        request.timeoutInterval = 8;
+        request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+        [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData*, NSURLResponse* response, NSError*) {
+            NSString* header = [(NSHTTPURLResponse*)response isKindOfClass:NSHTTPURLResponse.class]
+                ? ((NSHTTPURLResponse*)response).allHeaderFields[@"Date"] : nil;
+            NSDateFormatter* f = [NSDateFormatter new];
+            f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+            f.dateFormat = @"EEE, dd MMM yyyy HH:mm:ss zzz";
+            NSDate* date = header ? [f dateFromString:header] : nil;
+            if (!date) { void (^next)(NSUInteger) = weakTry; if (next) next(i + 1); return; }
+            NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+            NSDate* seen = [d objectForKey:@"key_latest_time"];
+            if ([seen isKindOfClass:NSDate.class] && [seen compare:date] == NSOrderedDescending) date = seen;
+            [d setObject:date forKey:@"key_latest_time"];
+            dispatch_async(dispatch_get_main_queue(), ^{ done(date); });
+        }] resume];
+    };
+    tryHost(0);
 }
 
 // A key sent as one line (the key maker page's "PES18-..." code): decodes it, checks it and,

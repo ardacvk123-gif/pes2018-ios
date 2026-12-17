@@ -1042,6 +1042,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     bool _playRequested;
     bool _pickingMods;
     bool _pickingKey;
+    bool _keyTimeChecked;    // set for the one PLAY that follows a passed network-time check
     UIButton* _filesButton;
     PESDownloadManager* _downloadManager;
     UIButton* _downloadControlsButton;
@@ -1752,8 +1753,26 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 - (void)playGame
 {
     if (g_installing.load() || g_started.load()) return;
-    NSString* why = nil;
-    if (!PESHasValidKey(nil, &why)) { [self askForKey:why]; return; }
+    NSString* why = nil, * expires = nil;
+    if (!PESHasValidKeyAt(nil, &why, nil, &expires)) { [self askForKey:why]; return; }
+    if (![expires isEqualToString:@"never"] && !_keyTimeChecked) {
+        // A key with an expiry date is judged by the network's time, not the phone's.
+        _status.text = @"🔑 กำลังตรวจวันหมดอายุของกุญแจกับอินเทอร์เน็ต…";
+        _status.hidden = NO;
+        PESNetworkTime(^(NSDate* now) {
+            NSString* reason = nil;
+            if (!now) {
+                self->_status.text = @"ต่ออินเทอร์เน็ตก่อนเล่นครับ (กุญแจที่มีวันหมดอายุต้องตรวจเวลาจากเน็ตทุกครั้งที่เปิดเกม)";
+            } else if (!PESHasValidKeyAt(nil, &reason, now, nil)) {
+                [self askForKey:reason];
+            } else {
+                self->_keyTimeChecked = true;
+                [self playGame];
+            }
+        });
+        return;
+    }
+    _keyTimeChecked = false;
     _playRequested = true;
     ApplyUserSettings(); // Apply the latest launcher choices before the renderer starts.
     [self startWhenFilesAreThere];
