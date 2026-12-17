@@ -141,6 +141,9 @@ static NSURL *PESResumeDataURL(void) {
 @property(nonatomic, strong) NSMutableSet<NSString *> *visitedRedirectURLs;
 @property(nonatomic, copy) NSDictionary<NSString *, NSString *> *requestHeaders;
 @property(nonatomic, copy) NSString *initialRequestHost;
+// One-shot: when YES, skip the XDVDFS image check for this download (patch
+// archives are not Xbox ISOs). Reset to NO at the start of every download.
+@property(nonatomic) BOOL skipImageValidation;
 @end
 
 @implementation PESDownloadManager
@@ -344,9 +347,18 @@ static NSURL *PESResumeDataURL(void) {
     [self startURL:url headers:@{} progress:progress completion:completion];
 }
 
+- (void)startPatchURL:(NSURL *)url progress:(PESDownloadProgress)progress
+           completion:(PESDownloadCompletion)completion {
+    // -startURL: resets skipImageValidation to NO, so set it afterwards. Both
+    // run synchronously before the download completes and the sniff reads it.
+    [self startURL:url headers:@{} progress:progress completion:completion];
+    self.skipImageValidation = YES;
+}
+
 - (void)startURL:(NSURL *)url headers:(NSDictionary<NSString *, NSString *> *)headers
         progress:(PESDownloadProgress)progress completion:(PESDownloadCompletion)completion {
     [self cancel];
+    self.skipImageValidation = NO;
     PESRequestDownloadNotifications();
     LOGI("download: start %s (%u headers)", PESLogURL(url), (unsigned)headers.count);
     NSUInteger generation = ++self.generation;
@@ -682,15 +694,39 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
         return;
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-        [self finish:nil digest:nil error:[self error:3 text:
-            [NSString stringWithFormat:@"เซิร์ฟเวอร์ตอบกลับ HTTP %ld", (long)response.statusCode]]];
+        // The refusal's own reason (Pixeldrain answers JSON with "value" and
+        // "message", e.g. a file rate-limited until a captcha is solved).
+        NSString *reason = nil;
+        NSFileHandle *fh = [NSFileHandle fileHandleForReadingFromURL:location error:nil];
+        NSData *body = [fh readDataOfLength:4096];
+        [fh closeFile];
+        if (body.length) {
+            id json = [NSJSONSerialization JSONObjectWithData:body options:0 error:nil];
+            if ([json isKindOfClass:NSDictionary.class]) {
+                id value = json[@"value"], message = json[@"message"];
+                reason = [NSString stringWithFormat:@"%@%@%@",
+                    [value isKindOfClass:NSString.class] ? value : @"",
+                    ([value isKindOfClass:NSString.class] && [message isKindOfClass:NSString.class]) ? @": " : @"",
+                    [message isKindOfClass:NSString.class] ? message : @""];
+            }
+        }
+        LOGW("download: HTTP %ld from %s%s%s", (long)response.statusCode,
+             response.URL.host.UTF8String ?: "?", reason.length ? " -- " : "", reason.UTF8String ?: "");
+        NSString *text = [NSString stringWithFormat:@"เซิร์ฟเวอร์ตอบกลับ HTTP %ld", (long)response.statusCode];
+        const BOOL pixeldrain = [response.URL.host.lowercaseString hasSuffix:@"pixeldrain.com"];
+        if (pixeldrain && (response.statusCode == 403 || response.statusCode == 429))
+            text = [text stringByAppendingString:
+                @"\n\nPixeldrain จำกัดการโหลดไฟล์นี้ชั่วคราว (มักเพราะมีคนโหลดเยอะหรือโหลดจากเน็ตเดียวกันหลายรอบ) "
+                 "ลองใหม่ภายหลัง หรือเปิดลิงก์ใน Safari ยืนยันตัวตนแล้วโหลดเอง แล้วเอาไฟล์ใส่โฟลเดอร์ Inbox ของเกม"];
+        if (reason.length) text = [text stringByAppendingFormat:@"\n(%@)", reason];
+        [self finish:nil digest:nil error:[self error:3 text:text]];
         return;
     }
     // Sniff the XDVDFS volume descriptor before hashing or exposing the file
     // to the installer. MIME type and filename are not trustworthy: several
     // hosts return an HTML/error payload as application/octet-stream.
     // Keep the exact sector/base candidates supported by launcher/disc.cpp.
-    {
+    if (!self.skipImageValidation) {
         std::ifstream probe(location.path.UTF8String, std::ios::binary);
         bool hasXDVDFS = false;
         constexpr uint64_t sector = 2048;
@@ -735,15 +771,46 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
     // so a relaunch can hand the file to the installer without a lost callback.
     NSURL *documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory
                                                             inDomains:NSUserDomainMask].firstObject;
-    NSURL *downloads = [documents URLByAppendingPathComponent:@"Downloads" isDirectory:YES];
+    // A patch download must NOT land in Documents/Downloads as PES2017-*.iso:
+    // that is exactly the folder/name the game-ISO scanner claims, so it would
+    // race the patch importer for the file. Put patches straight in the import
+    // Inbox with a content-typed name (sniffed magic) so ImportPatches picks
+    // them up by extension, and the game pipeline never touches them.
+    NSString *name;
+    NSURL *targetDir;
+    NSString *dirErrText;
+    if (self.skipImageValidation) {
+        // NOT "Inbox": iOS reserves Documents/Inbox for inter-app "Open in"
+        // imports and forbids the app from creating or writing files there
+        // (NSFileWriteNoPermission). Use an app-owned folder instead.
+        targetDir = [documents URLByAppendingPathComponent:@"PatchInbox" isDirectory:YES];
+        dirErrText = @"สร้างโฟลเดอร์ PES2018/PatchInbox ไม่สำเร็จ";
+        const char *ext = "bin";
+        std::ifstream peek(location.path.UTF8String, std::ios::binary);
+        char m[4] = {};
+        if (peek && peek.read(m, 4)) {
+            if (std::memcmp(m, "PK\x03\x04", 4) == 0) ext = "zip";
+            else if (std::memcmp(m, "CON ", 4) == 0 || std::memcmp(m, "LIVE", 4) == 0 ||
+                     std::memcmp(m, "PIRS", 4) == 0) ext = "con";
+            else if (std::memcmp(m, "CPK ", 4) == 0) ext = "cpk";
+        }
+        name = [NSString stringWithFormat:@"patch-%@.%s", NSUUID.UUID.UUIDString, ext];
+    } else {
+        // Keep the completed ISO in Documents, not Caches: iOS may purge Caches
+        // while the app is suspended or before the user relaunches it. The
+        // launcher scanner searches imported disc images in this folder, so a
+        // relaunch can hand the file to the installer without a lost callback.
+        targetDir = [documents URLByAppendingPathComponent:@"Downloads" isDirectory:YES];
+        dirErrText = @"สร้างโฟลเดอร์ PES2018/Downloads ไม่สำเร็จ";
+        name = [NSString stringWithFormat:@"PES2018-%@.iso", NSUUID.UUID.UUIDString];
+    }
     NSError *directoryError = nil;
-    if (![NSFileManager.defaultManager createDirectoryAtURL:downloads
+    if (![NSFileManager.defaultManager createDirectoryAtURL:targetDir
                                 withIntermediateDirectories:YES attributes:nil error:&directoryError]) {
-        [self finish:nil digest:nil error:directoryError ?: [self error:7 text:@"สร้างโฟลเดอร์ PES2018/Downloads ไม่สำเร็จ"]];
+        [self finish:nil digest:nil error:directoryError ?: [self error:7 text:dirErrText]];
         return;
     }
-    NSString *name = [NSString stringWithFormat:@"PES2018-%@.iso", NSUUID.UUID.UUIDString];
-    NSURL *target = [downloads URLByAppendingPathComponent:name];
+    NSURL *target = [targetDir URLByAppendingPathComponent:name];
     NSError *moveError = nil;
     if (![NSFileManager.defaultManager moveItemAtURL:location toURL:target error:&moveError]) {
         [self finish:nil digest:nil error:moveError ?: [self error:7 text:@"ย้ายไฟล์ดาวน์โหลดเข้า Documents ไม่สำเร็จ"]];

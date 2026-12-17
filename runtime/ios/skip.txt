@@ -1,0 +1,2 @@
+# PES2018 iOS: entries to skip inside mod packs (the game reads the base copy instead)
+# One per line: <pack>.cpk:<path inside it>

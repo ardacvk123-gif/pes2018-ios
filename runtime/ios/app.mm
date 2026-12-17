@@ -14,6 +14,7 @@
 // the game once default.xex is there.
 #if defined(PES17_ANDROID) && defined(PES17_IOS)
 #import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 #import <GameController/GameController.h>
 #import <WebKit/WebKit.h>
@@ -115,6 +116,12 @@ namespace
     std::string g_selectedDiscImage;
     std::mutex g_installLock;
     std::string g_installText;
+    // Unpacking CON-wrapped patch archives (a few hundred MB each) runs off the
+    // main thread; the game must not start until it finishes, or it would read a
+    // container as a .cpk and hang on the loading screen.
+    std::atomic<bool> g_repairingPatches{ false };
+    std::mutex g_repairLock;
+    std::string g_repairText;
 
     bool RemoveInstalledDiscImage(const std::string& image)
     {
@@ -377,16 +384,24 @@ namespace
         if (FILE* f = std::fopen(path.c_str(), "w"))
         {
             std::fputs(
-                "Drop patches here, then close the game fully and open it again.\n\n"
+                "วางไฟล์แพทช์ไว้ในโฟลเดอร์นี้ (PES2018/Inbox) แล้วปิดเกมสนิทและเปิดใหม่\n"
+                "แพทช์ต้องเป็นของเวอร์ชัน Xbox 360 เท่านั้น\n"
+                "Drop patch files in this folder (PES2018/Inbox), then close the game fully\n"
+                "and open it again. Patches must be for the Xbox 360 version.\n\n"
                 "* An Xbox 360 save package (CON/LIVE/PIRS file), e.g. an edit / option file with\n"
                 "  player names, teams and kits: unpacked into saves/<its name>/.\n"
                 "  Keep the package's original file name - it is the name the game looks for.\n"
                 "  A save already there under that name is kept as saves/<name>.bak.\n"
-                "* Any other file, e.g. dt80_x36.cpk: moved to game/mods/ and read instead of the\n"
-                "  disc's file with the same name. It must be made for the Xbox 360 version.\n"
-                "* A folder: its contents are merged into game/mods/, keeping their paths.\n\n"
+                "* Any other file, e.g. dt80_x36.cpk: moved to PES2018/Mods and read instead of\n"
+                "  the disc's file with the same name.\n"
+                "* A folder: its contents are merged into PES2018/Mods, keeping their paths.\n"
+                "* A .zip: unpacked and its files merged into PES2018/Mods (a single wrapper\n"
+                "  folder inside is stepped into automatically).\n\n"
+                "You can also organise mods yourself: make your own folders inside PES2018/Mods\n"
+                "(e.g. a folder per mod) and put the .cpk files inside. The game reads one level\n"
+                "of folders, so keep each file name unique across folders.\n\n"
                 "What was imported is listed in imported.txt; the originals go to done/.\n"
-                "To undo a mod, delete it from game/mods/.\n", f);
+                "To undo a mod, delete it from PES2018/Mods.\n", f);
             std::fclose(f);
         }
     }
@@ -420,7 +435,7 @@ namespace
                                @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @YES, @"fps_top_right": @NO, @"hud_fps_size": @13, @"hud_thermal_thickness": @5,
                                @"hud_scale": @"0.75", @"hud_alpha": @"0.7",
                                @"opacity": @"0.8", @"set_piece_button": @YES, @"pause_on_leave": @YES,
-                               @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES, @"quality_preset": @"medium",
+                               @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES, @"launcher_music": @YES, @"quality_preset": @"medium",
                                @"ring_always": @YES, @"stick_fixed": @NO, @"my_team": @"home", @"button_type": @"type1" }];
 
         // Individual Settings.bundle controls are authoritative. Do not apply a
@@ -428,14 +443,17 @@ namespace
         // and rewriting them at every launch silently discards the player's choices.
 
         NSString* resolution = [d stringForKey:@"resolution"] ?: @"native";
-        // HD (PES17_SCALE=2) left the Settings page: on the A16 it ran at about
-        // 45 fps and drew the players and crowd black. A phone set to it gets
-        // Sharp, and the page shows that.
+        // HD (PES17_SCALE=2, 1440p) was dropped: its render targets filled the
+        // texture budget and the players and crowd went black. A phone left on
+        // it moves to the 1080p scene-scale mode, which is lighter.
         if ([resolution isEqualToString:@"hd"])
         {
-            resolution = @"sharp";
+            resolution = @"fsr1080";
             [d setObject:resolution forKey:@"resolution"];
         }
+        // 1080p is the heaviest mode: it needs the lighter texture format and
+        // the load-driven scaler, set further down, to stay stable (see below).
+        const bool heavy1080 = [resolution isEqualToString:@"fsr1080"];
         if ([resolution isEqualToString:@"performance"])
             setenv("PES17_SCENE_SCALE", "0.75", 0);
         else if ([resolution isEqualToString:@"sharp"])
@@ -443,10 +461,18 @@ namespace
             setenv("PES17_SCENE_SCALE", "1", 0);
             setenv("PES17_UPSCALER", "fsr", 0);
         }
-        else if ([resolution isEqualToString:@"hd"])
+        else if (heavy1080)
         {
-            setenv("PES17_SCENE_SCALE", "1", 0);
-            setenv("PES17_SCALE", "2", 0);
+            // Draw the scene at a real 1920x1080 (1.5x) and let FSR take it the
+            // rest of the way to the screen. Between Sharp and HD for heat.
+            setenv("PES17_SCENE_SCALE", "1.5", 0);
+            setenv("PES17_UPSCALER", "fsr", 0);
+            // 1080p is GPU-bound: without a cushion the frame time spikes into
+            // stutter, and the 1920x1080 passes plus the full texture set ran a
+            // 6 GB A16 out of GPU memory and lost the device (crash). The load
+            // scaler lets the scene drop below 1.5x when a frame runs long, so
+            // it stays smooth and never pins at the ceiling under pressure.
+            setenv("PES17_LOAD_SCALE", "1", 0);
         }
         else
             setenv("PES17_SCENE_SCALE", "1", 0);
@@ -479,7 +505,36 @@ namespace
         const bool lowMemory = allowedMB < 3500;
         if (lowMemory && ![d boolForKey:@"astc"])
             LOGI("ios: %u MB allowed; compressed textures on regardless of the setting", allowedMB);
-        if (lowMemory || [d boolForKey:@"astc"])
+
+        // Low-RAM profile (4 GB iPhones: 11/12/13, ~2 GB app budget). These phones
+        // play a match fine but the system kills the app at full time, when the
+        // result/stats screen loads kits and faces on top of the match's own
+        // memory (jetsam, no warning first). Lower the baseline so that spike
+        // fits: a smaller texture cache and upload arena than the default
+        // (budget/6, 192 MB), plus dynamic scene scaling so load drops resolution
+        // instead of pushing memory. A16/6 GB+ phones are untouched. perf.cpp sets
+        // these with setenv(,0) (no overwrite), so setting them here wins.
+        if (lowMemory)
+        {
+            const uint32_t tightTexMB = std::clamp(allowedMB / 8, 224u, 320u);
+            char buf[16];
+            std::snprintf(buf, sizeof buf, "%u", tightTexMB);
+            setenv("PES17_TEXTURE_BUDGET_MB", buf, 1);
+            setenv("PES17_ARENA_MB", "128", 1);
+            setenv("PES17_NO_SHADOW", "1", 1);
+            setenv("PES17_LOAD_SCALE", "1", 1);
+            LOGI("ios: low-RAM profile (%u MB allowed): textures %u MB, arena 128 MB,"
+                 " no vertex shadow, dynamic scene scale on", allowedMB, tightTexMB);
+        }
+        // 1080p decoded to RGBA8 is four times the texture memory of ASTC, and
+        // that is what tipped a 6 GB A16 into repeated iOS memory warnings: the
+        // budget was cut to a quarter, textures thrashed (evicted ~600 MB a
+        // pass), and the churn ended in a GPU page fault that lost the device.
+        // ASTC (near-lossless) keeps 1080p inside the budget, so force it there
+        // whatever the setting, the same way the low-RAM path does.
+        if (heavy1080 && !lowMemory && ![d boolForKey:@"astc"])
+            LOGI("ios: 1080p mode; compressed textures on regardless of the setting");
+        if (lowMemory || heavy1080 || [d boolForKey:@"astc"])
         {
             setenv("PES17_BC_ASTC", "1", 0);
             const std::string files = android::GetPaths().files;
@@ -672,6 +727,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
 static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.239 alpha:1]; }
 
 @interface PESGameView : UIView
+@property (nonatomic, assign) BOOL onExternal;   // this view is the TV's, not the phone's
 @end
 
 @implementation PESGameView
@@ -680,7 +736,8 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 - (void)layoutSubviews
 {
     [super layoutSubviews];
-    const CGFloat scale = self.window ? self.window.screen.nativeScale : UIScreen.mainScreen.nativeScale;
+    UIScreen* screen = self.window ? self.window.screen : UIScreen.mainScreen;
+    const CGFloat scale = screen.nativeScale;
     self.contentScaleFactor = scale;
     CAMetalLayer* layer = (CAMetalLayer*)self.layer;
     const CGSize size = CGSizeMake(self.bounds.size.width * scale, self.bounds.size.height * scale);
@@ -690,9 +747,29 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     // Info.plist no longer opts in to ProMotion's 120 Hz, so the panel runs at
     // 60 for this app; the presenter is told so even where the screen could go
     // higher, and the 30 FPS cap gives the renderer a longer frame budget.
-    const double most = double(UIScreen.mainScreen.maximumFramesPerSecond);
+    const double most = double(screen.maximumFramesPerSecond);
     const double hz = most > 0 ? std::min(most, 60.0) : 60.0;
-    ios::detail::SetLayer((__bridge void*)layer, uint32_t(size.width), uint32_t(size.height), hz);
+    if (_onExternal)
+        ios::detail::SetExternalLayer((__bridge void*)layer, uint32_t(size.width), uint32_t(size.height), hz);
+    else
+        ios::detail::SetLayer((__bridge void*)layer, uint32_t(size.width), uint32_t(size.height), hz);
+}
+@end
+
+// The window shown on a connected TV: nothing but the game, at the TV's own
+// size. The phone keeps the touch controls and plays the part of the gamepad.
+@interface PESExternalViewController : UIViewController
+@end
+
+@implementation PESExternalViewController
+- (void)viewDidLoad
+{
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.blackColor;
+    PESGameView* game = [[PESGameView alloc] initWithFrame:self.view.bounds];
+    game.onExternal = YES;
+    game.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:game];
 }
 @end
 
@@ -876,6 +953,11 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 @property(nonatomic, strong) UILabel *availableLabel;
 @property(nonatomic, strong) UILabel *thermalLabel;
 @property(nonatomic, strong) UIView *thermalDot;
+@property(nonatomic, strong) UIView *batteryBody;   // outline of the battery
+@property(nonatomic, strong) UIView *batteryNub;    // the little tip
+@property(nonatomic, strong) UIView *batteryFill;   // how full, by width
+@property(nonatomic, strong) UILabel *batteryLabel; // "แบต 85%" (⚡ while charging)
+@property(nonatomic, strong) UILabel *clockLabel;   // "เวลา 23:48", right of the battery
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state;
 - (void)applySettings;
 @end
@@ -920,6 +1002,30 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     self.thermalLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
     [self addSubview:self.thermalLabel];
 
+    // Battery: a drawn battery outline whose inner bar shows the charge, plus a
+    // "แบต NN%" label. The device only reports the level once monitoring is on.
+    UIDevice.currentDevice.batteryMonitoringEnabled = YES;
+    self.batteryBody = [UIView new];
+    self.batteryBody.layer.borderWidth = 1.0;
+    self.batteryBody.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.85].CGColor;
+    self.batteryBody.layer.cornerRadius = 2.0;
+    [self addSubview:self.batteryBody];
+    self.batteryFill = [UIView new];
+    self.batteryFill.layer.cornerRadius = 1.0;
+    [self.batteryBody addSubview:self.batteryFill];
+    self.batteryNub = [UIView new];
+    self.batteryNub.backgroundColor = [UIColor colorWithWhite:1 alpha:0.85];
+    self.batteryNub.layer.cornerRadius = 0.5;
+    [self addSubview:self.batteryNub];
+    self.batteryLabel = [UILabel new];
+    self.batteryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold];
+    self.batteryLabel.textColor = UIColor.whiteColor;
+    [self addSubview:self.batteryLabel];
+    self.clockLabel = [UILabel new];
+    self.clockLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold];
+    self.clockLabel.textColor = UIColor.whiteColor;
+    [self addSubview:self.clockLabel];
+
     [self applySettings];
     return self;
 }
@@ -938,7 +1044,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     [super layoutSubviews];
     CGFloat width = CGRectGetWidth(self.bounds);
     CGFloat height = CGRectGetHeight(self.bounds);
-    CGFloat scale = MIN(width / 220.0, height / 68.0);
+    CGFloat scale = MIN(width / 220.0, height / 86.0);
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     CGFloat preferredFPS = [d objectForKey:@"hud_fps_size"] ? [d doubleForKey:@"hud_fps_size"] : 11.0;
     self.fpsLabel.font = [UIFont monospacedDigitSystemFontOfSize:MIN(20.0, MAX(15.0, preferredFPS + 7.0)) * scale weight:UIFontWeightBold];
@@ -946,15 +1052,40 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     self.memoryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
     self.availableLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightMedium];
     self.thermalLabel.font = [UIFont systemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
+    self.batteryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
+    self.clockLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 * scale weight:UIFontWeightSemibold];
     CGFloat inset = 11.0 * scale;
     CGFloat topRowY = 3.0 * scale;
     self.fpsLabel.frame = CGRectMake(inset, topRowY, width * 0.57 - inset, 23.0 * scale);
     self.frameTimeLabel.frame = CGRectMake(width * 0.60, topRowY, width * 0.36, 23.0 * scale);
     self.memoryLabel.frame = CGRectMake(inset, 28.0 * scale, width * 0.49, 19.0 * scale);
     self.availableLabel.frame = CGRectMake(width * 0.51, 28.0 * scale, width * 0.45, 19.0 * scale);
+    // Battery row: the drawn battery, then "แบต NN%".
+    CGFloat batY = 48.0 * scale;
+    CGFloat batBodyW = 22.0 * scale, batBodyH = 11.0 * scale;
+    self.batteryBody.layer.borderWidth = MAX(0.75, 1.0 * scale);
+    self.batteryBody.layer.cornerRadius = 2.0 * scale;
+    self.batteryBody.frame = CGRectMake(inset + 2.0 * scale, batY, batBodyW, batBodyH);
+    self.batteryNub.layer.cornerRadius = 0.5 * scale;
+    self.batteryNub.frame = CGRectMake(CGRectGetMaxX(self.batteryBody.frame), batY + batBodyH * 0.3,
+                                       2.0 * scale, batBodyH * 0.4);
+    self.batteryLabel.frame = CGRectMake(inset + 2.0 * scale + batBodyW + 8.0 * scale, batY - 3.0 * scale,
+                                         width * 0.51 - inset - batBodyW - 12.0 * scale, 18.0 * scale);
+    // Clock on the same row, lined up with the "ว่าง" column above.
+    self.clockLabel.frame = CGRectMake(width * 0.51, batY - 3.0 * scale, width * 0.45, 18.0 * scale);
     self.thermalDot.layer.cornerRadius = 5.5 * scale;
     self.thermalDot.frame = CGRectMake(inset + 2.0 * scale, height - 19.0 * scale, 11.0 * scale, 11.0 * scale);
     self.thermalLabel.frame = CGRectMake(inset + 23.0 * scale, height - 22.0 * scale, width - inset - 34.0 * scale, 18.0 * scale);
+    [self layoutBatteryFill];
+}
+
+// Fill width tracks the charge; the inset keeps it inside the 1px border.
+- (void)layoutBatteryFill {
+    const float level = UIDevice.currentDevice.batteryLevel; // 0..1, or -1 unknown
+    const CGRect inner = CGRectInset(self.batteryBody.bounds, 1.5, 1.5);
+    const CGFloat frac = level < 0 ? 0.0 : MIN(1.0f, MAX(0.0f, level));
+    self.batteryFill.frame = CGRectMake(inner.origin.x, inner.origin.y,
+                                        inner.size.width * frac, inner.size.height);
 }
 - (void)updateFPS:(double)fps thermalState:(NSProcessInfoThermalState)state {
     const double safeFPS = std::isfinite(fps) && fps > 0.0 ? fps : 0.0;
@@ -1002,6 +1133,219 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     self.thermalDot.backgroundColor = thermalColor;
     self.thermalLabel.text = thermalText;
     self.thermalLabel.textColor = thermalColor;
+
+    // Battery: colour the fill by how much is left (green > 20%, amber ≤ 20%,
+    // red ≤ 10%; green while charging), and show the percentage with a ⚡ when
+    // plugged in.
+    UIDevice *dev = UIDevice.currentDevice;
+    const float level = dev.batteryLevel;          // 0..1, -1 when unknown
+    const UIDeviceBatteryState bState = dev.batteryState;
+    const BOOL charging = (bState == UIDeviceBatteryStateCharging || bState == UIDeviceBatteryStateFull);
+    if (level < 0.0f) {
+        self.batteryLabel.text = @"แบต —";
+        self.batteryFill.backgroundColor = [UIColor colorWithWhite:1 alpha:0.5];
+    } else {
+        const int pct = (int)std::lround(level * 100.0);
+        self.batteryLabel.text = charging
+            ? [NSString stringWithFormat:@"แบต %d%% ⚡", pct]
+            : [NSString stringWithFormat:@"แบต %d%%", pct];
+        UIColor *fillColor = UIColor.systemGreenColor;
+        if (!charging && level <= 0.10f)      fillColor = UIColor.systemRedColor;
+        else if (!charging && level <= 0.20f) fillColor = UIColor.systemYellowColor;
+        self.batteryFill.backgroundColor = fillColor;
+    }
+
+    // Clock: the phone's local time, 24-hour.
+    static NSDateFormatter *clockFormat = [] {
+        NSDateFormatter *f = [NSDateFormatter new];
+        f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        f.dateFormat = @"HH:mm";
+        return f;
+    }();
+    self.clockLabel.text = [NSString stringWithFormat:@"เวลา %@", [clockFormat stringFromDate:NSDate.date]];
+    [self layoutBatteryFill];
+}
+@end
+
+// ---- the floating quick-control ball --------------------------------------------
+// A small round "⚽" button that floats over the game. Drag it anywhere; tap it
+// to open a little panel with: HUD on/off, the control buttons' opacity, and the
+// ball's own opacity. Its position and the ball opacity are remembered.
+@interface PESQuickBall : UIView
+@property(nonatomic, copy) void (^onHudToggle)(BOOL on);
+@property(nonatomic, copy) void (^onControlOpacity)(CGFloat a);
+@property(nonatomic, copy) void (^onHudOpacity)(CGFloat a);
+@end
+
+@implementation PESQuickBall {
+    UILabel* _face;
+    UIView* _panel;
+    CGPoint _grabOffset;
+    BOOL _dragged;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.backgroundColor = UIColor.clearColor;
+    _face = [[UILabel alloc] initWithFrame:self.bounds];
+    _face.text = @"⚽";
+    _face.textAlignment = NSTextAlignmentCenter;
+    _face.font = [UIFont systemFontOfSize:frame.size.width * 0.74];
+    _face.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _face.layer.shadowColor = UIColor.blackColor.CGColor;
+    _face.layer.shadowOpacity = 0.55;
+    _face.layer.shadowRadius = 3.0;
+    _face.layer.shadowOffset = CGSizeMake(0, 1);
+    // The ball never changes shape, so cache it as a bitmap. Without this a layer
+    // shadow with no shadowPath is re-rendered off-screen every time the ball moves,
+    // which makes dragging stutter; rasterising makes a drag just blit the cache.
+    _face.layer.shouldRasterize = YES;
+    _face.layer.rasterizationScale = UIScreen.mainScreen.scale;
+    [self addSubview:_face];
+
+    UIPanGestureRecognizer* pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onPan:)];
+    [self addGestureRecognizer:pan];
+    UITapGestureRecognizer* tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onTap:)];
+    [self addGestureRecognizer:tap];
+
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    const CGFloat ba = [d objectForKey:@"ball_alpha"]
+        ? std::clamp<CGFloat>([d doubleForKey:@"ball_alpha"], 0.2, 1.0) : 0.85;
+    self.alpha = ba;
+    return self;
+}
+
+- (void)onPan:(UIPanGestureRecognizer*)g {
+    UIView* parent = self.superview;
+    if (!parent) return;
+    if (g.state == UIGestureRecognizerStateBegan) { _dragged = YES; [self hidePanel]; }
+    CGPoint t = [g translationInView:parent];
+    [g setTranslation:CGPointZero inView:parent];
+    CGPoint c = self.center;
+    c.x += t.x; c.y += t.y;
+    const CGFloat r = self.bounds.size.width * 0.5;
+    c.x = std::clamp<CGFloat>(c.x, r, parent.bounds.size.width - r);
+    c.y = std::clamp<CGFloat>(c.y, r, parent.bounds.size.height - r);
+    self.center = c;
+    if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
+        NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+        if (parent.bounds.size.width > 0 && parent.bounds.size.height > 0) {
+            [d setDouble:double(c.x / parent.bounds.size.width) forKey:@"ball_x"];
+            [d setDouble:double(c.y / parent.bounds.size.height) forKey:@"ball_y"];
+        }
+    }
+}
+
+- (void)onTap:(UITapGestureRecognizer*)g {
+    if (_panel) [self hidePanel]; else [self showPanel];
+}
+
+- (void)applyBallOpacity:(CGFloat)a {
+    a = std::clamp<CGFloat>(a, 0.2, 1.0);
+    self.alpha = a;
+    [NSUserDefaults.standardUserDefaults setDouble:double(a) forKey:@"ball_alpha"];
+}
+
+- (void)hidePanel { [_panel removeFromSuperview]; _panel = nil; }
+
+- (UISlider*)sliderValue:(CGFloat)v action:(SEL)sel {
+    UISlider* s = [[UISlider alloc] init];
+    s.minimumValue = 0.2f; s.maximumValue = 1.0f; s.value = float(v);
+    s.minimumTrackTintColor = [UIColor colorWithRed:0.35 green:0.78 blue:1.0 alpha:1.0];
+    [s addTarget:self action:sel forControlEvents:UIControlEventValueChanged];
+    return s;
+}
+
+- (UILabel*)caption:(NSString*)text {
+    UILabel* l = [UILabel new];
+    l.text = text;
+    l.textColor = UIColor.whiteColor;
+    l.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    return l;
+}
+
+- (void)showPanel {
+    UIView* parent = self.superview;
+    if (!parent) return;
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+
+    const CGFloat W = 250, H = 230, pad = 14;
+    UIView* p = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, H)];
+    p.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.96];
+    p.layer.cornerRadius = 16;
+    p.layer.borderWidth = 1;
+    p.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.16].CGColor;
+
+    UILabel* title = [self caption:@"เมนูด่วน"];
+    title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+    title.frame = CGRectMake(pad, 10, W - pad * 2, 20);
+    [p addSubview:title];
+
+    // HUD on/off
+    UILabel* hudL = [self caption:@"แสดง HUD"];
+    hudL.frame = CGRectMake(pad, 40, 120, 26);
+    [p addSubview:hudL];
+    UISwitch* hud = [[UISwitch alloc] init];
+    hud.on = [d objectForKey:@"show_fps"] ? [d boolForKey:@"show_fps"] : YES;
+    hud.onTintColor = [UIColor colorWithRed:0.35 green:0.78 blue:1.0 alpha:1.0];
+    hud.transform = CGAffineTransformMakeScale(0.82, 0.82);
+    hud.frame = CGRectMake(W - pad - 52, 38, 52, 30);
+    [hud addTarget:self action:@selector(hudChanged:) forControlEvents:UIControlEventValueChanged];
+    [p addSubview:hud];
+
+    // Control-buttons opacity
+    UILabel* c1 = [self caption:@"ความทึบปุ่มบังคับ"];
+    c1.frame = CGRectMake(pad, 78, W - pad * 2, 18);
+    [p addSubview:c1];
+    const CGFloat opac = [d objectForKey:@"opacity"]
+        ? std::clamp<CGFloat>([[d stringForKey:@"opacity"] doubleValue], 0.2, 1.0) : 0.8;
+    UISlider* s1 = [self sliderValue:opac action:@selector(controlOpacityChanged:)];
+    s1.frame = CGRectMake(pad, 98, W - pad * 2, 24);
+    [p addSubview:s1];
+
+    // Ball opacity
+    UILabel* c2 = [self caption:@"ความทึบปุ่มลอย"];
+    c2.frame = CGRectMake(pad, 126, W - pad * 2, 18);
+    [p addSubview:c2];
+    UISlider* s2 = [self sliderValue:self.alpha action:@selector(ballOpacityChanged:)];
+    s2.frame = CGRectMake(pad, 146, W - pad * 2, 24);
+    [p addSubview:s2];
+
+    // HUD opacity (the same "hud_alpha" as Settings -> ความทึบ HUD)
+    UILabel* c3 = [self caption:@"ความทึบ HUD"];
+    c3.frame = CGRectMake(pad, 174, W - pad * 2, 18);
+    [p addSubview:c3];
+    double hudA = [d objectForKey:@"hud_alpha"] ? [d doubleForKey:@"hud_alpha"] : 0.7;
+    if (!std::isfinite(hudA)) hudA = 0.7;
+    UISlider* s3 = [self sliderValue:std::clamp<CGFloat>(hudA, 0.2, 1.0) action:@selector(hudOpacityChanged:)];
+    s3.frame = CGRectMake(pad, 194, W - pad * 2, 24);
+    [p addSubview:s3];
+
+    // Place the panel beside the ball, clamped to the parent.
+    CGFloat px = self.frame.origin.x + self.frame.size.width + 8;
+    if (px + W > parent.bounds.size.width) px = self.frame.origin.x - W - 8;
+    if (px < 8) px = 8;
+    CGFloat py = self.center.y - H * 0.5;
+    py = std::clamp<CGFloat>(py, 8, parent.bounds.size.height - H - 8);
+    p.frame = CGRectMake(px, py, W, H);
+    [parent addSubview:p];
+    _panel = p;
+}
+
+- (void)hudChanged:(UISwitch*)sw {
+    [NSUserDefaults.standardUserDefaults setBool:sw.on forKey:@"show_fps"];
+    if (self.onHudToggle) self.onHudToggle(sw.on);
+}
+- (void)controlOpacityChanged:(UISlider*)s {
+    if (self.onControlOpacity) self.onControlOpacity(s.value);
+}
+- (void)ballOpacityChanged:(UISlider*)s {
+    [self applyBallOpacity:s.value];
+}
+- (void)hudOpacityChanged:(UISlider*)s {
+    // Stored as text, like the Settings page's choices ("0.7").
+    [NSUserDefaults.standardUserDefaults setObject:[NSString stringWithFormat:@"%.2f", s.value] forKey:@"hud_alpha"];
+    if (self.onHudOpacity) self.onHudOpacity(s.value);
 }
 @end
 
@@ -1044,6 +1388,8 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     bool _pickingKey;
     bool _swappingPage;   // a settings page is replacing another: show it without a slide
     bool _keyTimeChecked;    // set for the one PLAY that follows a passed network-time check
+    bool _pickingSaves;     // the document picker is choosing save / option files
+    UIButton* _saveButton;  // "install save file" button on the launcher
     UIButton* _filesButton;
     PESDownloadManager* _downloadManager;
     UIButton* _downloadControlsButton;
@@ -1063,6 +1409,16 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     UITextField* _linkField;        // install page: the player's own link to their backup
     UIButton* _linkGoButton;
     UIButton* _airdropButton;
+    UIView* _tvNote;        // shown on the phone while the game is on the TV
+    bool _onTV;             // an external display is driving the game
+    PESQuickBall* _ball;    // floating quick-control ball
+    AVAudioPlayer* _launcherMusic; // background song on the launcher (Documents/Music)
+    bool _ballShown;        // last tick's ball visibility, to bring to front only on change
+    bool _wasRepairing;     // last tick's patch-unpack state, to resume start when it ends
+    UIButton* _updateButton;      // manual "check for update" button on the launcher
+    UIView* _updateCheckOverlay;  // centered "checking for update" notice
+    bool _updateChecking;         // a check is already in flight
+    UIButton* _patchStoreButton;  // "download patch" button on the launcher
 }
 
 - (void)loadView
@@ -1128,6 +1484,26 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     version.tag = 1703;
     [_launcher addSubview:version];
 
+    UILabel* credit = [[UILabel alloc] initWithFrame:CGRectZero];
+    credit.text = @"by JPCPhone";
+    credit.textColor = [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:0.95];
+    credit.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
+    credit.textAlignment = NSTextAlignmentRight;
+    credit.tag = 1706;
+    credit.hidden = YES;   // PES 2018 layout has no credit line
+    [_launcher addSubview:credit];
+
+    // Memory-unlock status: whether the re-signed app kept the increased-memory
+    // entitlement (4 GB phones crash at full time without it). Tapping it explains.
+    UILabel* mem = [[UILabel alloc] initWithFrame:CGRectZero];
+    mem.tag = 1705;
+    mem.textAlignment = NSTextAlignmentRight;
+    mem.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightSemibold];
+    mem.userInteractionEnabled = YES;
+    [mem addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(showMemoryInfo)]];
+    [_launcher addSubview:mem];
+    [self refreshMemoryBadge:mem];
+
     _filesButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_filesButton setTitle:@"📁  ไฟล์เกม" forState:UIControlStateNormal];
     [_filesButton addTarget:self action:@selector(showGameManager) forControlEvents:UIControlEventTouchUpInside];
@@ -1151,6 +1527,26 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     [_bugReportButton addTarget:self action:@selector(showBugReport) forControlEvents:UIControlEventTouchUpInside];
     [self styleGlassButton:_bugReportButton];
     [_launcher addSubview:_bugReportButton];
+
+    _updateButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_updateButton setTitle:@"⟳  อัพเดท" forState:UIControlStateNormal];
+    [_updateButton addTarget:self action:@selector(checkForUpdateTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_updateButton primary:NO];
+    [_launcher addSubview:_updateButton];
+
+    _patchStoreButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_patchStoreButton setTitle:@"🧩  แพทช์" forState:UIControlStateNormal];
+    [_patchStoreButton addTarget:self action:@selector(showPatchStore) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_patchStoreButton primary:NO];
+    [_launcher addSubview:_patchStoreButton];
+
+    _saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_saveButton setTitle:@"💾  เซฟ" forState:UIControlStateNormal];
+    [_saveButton addTarget:self action:@selector(showSaveStore) forControlEvents:UIControlEventTouchUpInside];
+    [self styleLauncherButton:_saveButton primary:NO];
+    [_launcher addSubview:_saveButton];
+    // Update check, patch store and save store serve PES 2017 files: not shown for 2018.
+    _updateButton.hidden = _patchStoreButton.hidden = _saveButton.hidden = YES;
 
     _playButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_playButton setTitle:@"▶  เล่นเกม" forState:UIControlStateNormal];
@@ -1384,10 +1780,70 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     // before this view controller registered its observer.
     [_downloadManager publishCurrentState];
 
-    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 220, 68)];
+    _thermalHUD = [[PESThermalHUD alloc] initWithFrame:CGRectMake(0, 0, 220, 86)];
     _thermalHUD.hidden = YES;
     _thermalHUD.userInteractionEnabled = NO;
     [_game addSubview:_thermalHUD];
+
+    // The floating quick-control ball: HUD on/off and the two opacities, always
+    // reachable during a match without opening the settings page.
+    _ball = [[PESQuickBall alloc] initWithFrame:CGRectMake(0, 0, 58, 58)];
+    _ball.hidden = YES;
+    _ball.onControlOpacity = ^(CGFloat a) {
+        PESViewController* s = weakSelf; if (s) [s->_touch setControlOpacity:a];
+    };
+    _ball.onHudOpacity = ^(CGFloat) {
+        PESViewController* s = weakSelf; if (s) [s->_thermalHUD applySettings];
+    };
+    _ball.onHudToggle = ^(BOOL on) {
+        PESViewController* s = weakSelf; if (s) s->_thermalHUD.hidden = !(on && g_started.load());
+    };
+    [_game addSubview:_ball];
+
+    // When a TV is plugged in over HDMI, the game moves to the TV and the phone
+    // becomes the gamepad: keep the touch controls, and cover the (now blank)
+    // game view with a "playing on TV" note.
+    extern NSString* const kPESExternalDisplayChanged;
+    [NSNotificationCenter.defaultCenter addObserverForName:kPESExternalDisplayChanged
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification* note) {
+            self->_onTV = [note.object boolValue];
+            [self showTVNote:self->_onTV];
+        }];
+    // An external display may already be connected at launch.
+    if (@available(iOS 16.0, *)) {
+        for (UIScene* s in UIApplication.sharedApplication.connectedScenes) {
+            if ([s.session.role isEqualToString:UIWindowSceneSessionRoleExternalDisplayNonInteractive]) {
+                _onTV = YES; break;
+            }
+        }
+        if (_onTV) [self showTVNote:YES];
+    }
+}
+
+// Cover (or uncover) the game view on the phone with a "playing on TV" note.
+- (void)showTVNote:(BOOL)on
+{
+    if (!on) { _tvNote.hidden = YES; return; }
+    if (!_tvNote) {
+        _tvNote = [[UIView alloc] initWithFrame:_game.bounds];
+        _tvNote.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _tvNote.backgroundColor = [UIColor colorWithRed:0.015 green:0.025 blue:0.055 alpha:1];
+        _tvNote.userInteractionEnabled = NO;   // touch passes through to the controls
+
+        UILabel* label = [[UILabel alloc] initWithFrame:_tvNote.bounds];
+        label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        label.numberOfLines = 0;
+        label.textAlignment = NSTextAlignmentCenter;
+        label.textColor = UIColor.whiteColor;
+        label.font = [UIFont systemFontOfSize:22 weight:UIFontWeightSemibold];
+        label.text = @"📺 กำลังเล่นบนทีวี\n\nใช้มือถือเป็นจอยควบคุม";
+        [_tvNote addSubview:label];
+        // Below the touch controls, so the buttons stay usable on top.
+        [_game insertSubview:_tvNote belowSubview:_touch];
+    }
+    _tvNote.frame = _game.bounds;
+    _tvNote.hidden = NO;
+    [_game insertSubview:_tvNote belowSubview:_touch];
 }
 
 - (void)viewDidLayoutSubviews
@@ -1421,12 +1877,25 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
             ? [NSUserDefaults.standardUserDefaults doubleForKey:@"hud_scale"] : 0.75;
         if (!std::isfinite(hudScale)) hudScale = 0.75;
         hudScale = MIN(1.0, MAX(0.4, hudScale));
-        const CGFloat hudW = 220.0 * scale * hudScale, hudH = 68.0 * scale * hudScale;
+        const CGFloat hudW = 220.0 * scale * hudScale, hudH = 86.0 * scale * hudScale;
         _thermalHUD.frame = CGRectMake([NSUserDefaults.standardUserDefaults boolForKey:@"fps_top_right"]
             ? w - safe.right - hudW - 8.0 * scale : MAX(4.0 * scale, safe.left - 18.0 * scale),
             edgeTop + 2.0 * scale, hudW, hudH);
     }
     [_thermalHUD applySettings];
+
+    // Place the floating ball from its saved spot (fraction of the view), or
+    // the right edge, midway down, the first time.
+    {
+        NSUserDefaults* dd = NSUserDefaults.standardUserDefaults;
+        const CGFloat ballD = MAX(48.0, 58.0 * scale);
+        const CGFloat fx = [dd objectForKey:@"ball_x"] ? std::clamp<CGFloat>([dd doubleForKey:@"ball_x"], 0.0, 1.0) : 0.94;
+        const CGFloat fy = [dd objectForKey:@"ball_y"] ? std::clamp<CGFloat>([dd doubleForKey:@"ball_y"], 0.0, 1.0) : 0.48;
+        _ball.bounds = CGRectMake(0, 0, ballD, ballD);
+        CGFloat cx = std::clamp<CGFloat>(w * fx, ballD * 0.5, w - ballD * 0.5);
+        CGFloat cy = std::clamp<CGFloat>(h * fy, ballD * 0.5, h - ballD * 0.5);
+        _ball.center = CGPointMake(cx, cy);
+    }
 
     // Two columns: title, PLAY and the menu on the left; the game-status card on the right.
     const CGFloat colGap = 18.0 * scale;
@@ -1442,6 +1911,11 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     UILabel* subtitle = (UILabel*)[_launcher viewWithTag:1702];
     subtitle.font = [UIFont systemFontOfSize:MAX(9.0, 12.0 * scale) weight:UIFontWeightMedium];
     subtitle.frame = CGRectMake(leftX + 2.0 * scale, CGRectGetMaxY(accent.frame) + 7.0 * scale, leftW * 0.92, 18.0 * scale);
+    // Memory-unlock badge (tap explains), under the subtitle.
+    UILabel* mem = (UILabel*)[_launcher viewWithTag:1705];
+    mem.textAlignment = NSTextAlignmentLeft;
+    mem.font = [UIFont systemFontOfSize:MAX(8.0, 10.5 * scale) weight:UIFontWeightSemibold];
+    mem.frame = CGRectMake(leftX + 2.0 * scale, CGRectGetMaxY(subtitle.frame) + 4.0 * scale, leftW * 0.92, 16.0 * scale);
     UILabel* version = (UILabel*)[_launcher viewWithTag:1703];
     version.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightMedium];
     version.frame = CGRectMake(leftX, h - edgeBottom - 18.0 * scale, leftW, 16.0 * scale);
@@ -1742,6 +2216,58 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     } completion:nil];
 }
 
+// A 4 GB phone without the increased-memory-limit entitlement is given only
+// ~57% of its RAM; with it (or on a bigger phone), noticeably more. We judge
+// "unlocked / enough" from the share of RAM iOS actually allows this app --
+// which is also what decides whether it survives the match-end memory spike --
+// so there is no need to read the signed entitlement (which would pull in the
+// Security framework and force a cold rebuild).
+- (BOOL)memoryIsUnlocked
+{
+    const uint32_t allowedMB = android::perf::AvailableMemoryMB();
+    const uint32_t totalMB = android::perf::TotalMemoryMB();
+    if (allowedMB >= 3500) return YES;                       // plenty on its own
+    return totalMB > 0 && allowedMB * 100u >= totalMB * 68u; // >=68% of RAM = entitlement granted
+}
+
+- (void)refreshMemoryBadge:(UILabel*)mem
+{
+    if (!mem) mem = (UILabel*)[_launcher viewWithTag:1705];
+    if (!mem) return;
+    const uint32_t allowedMB = android::perf::AvailableMemoryMB();
+    const uint32_t totalMB = android::perf::TotalMemoryMB();
+    if ([self memoryIsUnlocked])
+    {
+        mem.text = [NSString stringWithFormat:@"🔓 แรมพร้อม · %u MB", allowedMB];
+        mem.textColor = [UIColor colorWithRed:0.35 green:1.0 blue:0.55 alpha:0.95];
+    }
+    else
+    {
+        mem.text = [NSString stringWithFormat:@"🔒 ยังไม่ปลดแรม (เสี่ยงเด้ง) · %u/%u MB · แตะ", allowedMB, totalMB];
+        mem.textColor = [UIColor colorWithRed:1.0 green:0.72 blue:0.25 alpha:0.98];
+    }
+}
+
+- (void)showMemoryInfo
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    const uint32_t allowedMB = android::perf::AvailableMemoryMB();
+    const uint32_t totalMB = android::perf::TotalMemoryMB();
+    const BOOL ok = [self memoryIsUnlocked];
+    NSString* head = ok ? @"✓ หน่วยความจำพร้อมใช้งาน"
+                        : @"⚠ แอพได้หน่วยความจำน้อยกว่าที่ควร";
+    NSString* body = [NSString stringWithFormat:
+        @"%@\n\nเครื่องนี้: แรม %u MB · แอพใช้ได้ %u MB\n\n"
+         "ถ้าได้น้อยและเครื่องแรมน้อย (4GB) อาจเด้งตอนจบเกม แก้โดยเซ็น/ติดตั้งใหม่ด้วย "
+         "AltStore Classic 2.2+ หรือ ESign ที่เปิดตัวเลือก entitlement เพิ่มหน่วยความจำ "
+         "(increased memory limit) แล้วแรมที่แอพใช้ได้จะเพิ่มขึ้น",
+        head, totalMB, allowedMB];
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"สถานะหน่วยความจำ"
+        message:body preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
 - (void)styleLauncherButton:(UIButton*)button primary:(BOOL)primary
 {
     [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
@@ -1758,9 +2284,88 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     button.adjustsImageWhenHighlighted = NO;
 }
 
+// --- Launcher background music ----------------------------------------------
+// The first song in Documents/Music (PES2017/Music in Files: mp3, m4a, aac,
+// wav), looped quietly while the launcher is up; it fades out when the game
+// starts. Nothing is bundled: the player brings the song. Setting launcher_music.
+- (NSURL*)launcherSongURL
+{
+    NSURL* docs = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL* folder = [docs URLByAppendingPathComponent:@"Music" isDirectory:YES];
+    [NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:nil];
+    NSURL* readme = [folder URLByAppendingPathComponent:@"README.txt"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:readme.path])
+        [@"ใส่ไฟล์เพลง (.mp3 .m4a .aac .wav) ในโฟลเดอร์นี้ เพื่อเล่นเป็นเพลงพื้นหลังหน้าเมนู (เล่นเพลงแรกตามชื่อไฟล์)\n"
+          "Put a song (.mp3 .m4a .aac .wav) here to play it behind the launcher (the first by name).\n"
+            writeToURL:readme atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    NSArray<NSURL*>* items = [NSFileManager.defaultManager contentsOfDirectoryAtURL:folder
+        includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+    NSArray<NSURL*>* sorted = [items sortedArrayUsingComparator:^NSComparisonResult(NSURL* a, NSURL* b) {
+        return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
+    }];
+    for (NSURL* url in sorted)
+    {
+        NSString* ext = url.pathExtension.lowercaseString;
+        if ([@[@"mp3", @"m4a", @"aac", @"wav", @"caf", @"aiff"] containsObject:ext]) return url;
+    }
+    return nil;
+}
+
+- (void)startLauncherMusic
+{
+    if (g_started.load() || _launcherMusic.playing) return;
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    if ([d objectForKey:@"launcher_music"] && ![d boolForKey:@"launcher_music"]) return;
+    NSURL* song = [self launcherSongURL];
+    if (!song) return;
+    // Ambient: mixes with other apps and follows the silent switch.
+    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryAmbient error:nil];
+    [[AVAudioSession sharedInstance] setActive:YES error:nil];
+    NSError* error = nil;
+    _launcherMusic = [[AVAudioPlayer alloc] initWithContentsOfURL:song error:&error];
+    if (!_launcherMusic) { LOGW("ios: launcher music %s: %s", song.lastPathComponent.UTF8String, error.localizedDescription.UTF8String ?: "?"); return; }
+    _launcherMusic.numberOfLoops = -1;
+    _launcherMusic.volume = 0.0f;
+    [_launcherMusic play];
+    [_launcherMusic setVolume:0.5f fadeDuration:1.5];
+    LOGI("ios: launcher music %s", song.lastPathComponent.UTF8String);
+}
+
+- (void)stopLauncherMusic
+{
+    AVAudioPlayer* player = _launcherMusic;
+    _launcherMusic = nil;
+    if (!player.playing) return;
+    [player setVolume:0.0f fadeDuration:0.6];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(0.65 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [player stop];
+    });
+}
+
+- (void)launcherMusicSettingChanged
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+        const BOOL on = ![d objectForKey:@"launcher_music"] || [d boolForKey:@"launcher_music"];
+        if (!on) [self stopLauncherMusic];
+        else if (!g_started.load()) [self startLauncherMusic];
+    });
+}
+
 - (void)playGame
 {
     if (g_installing.load() || g_started.load()) return;
+    if (g_repairingPatches.load())
+    {
+        // Patch archives are still being unpacked; starting now would read a
+        // container as a .cpk and hang. Remember the intent and start when done.
+        _playRequested = true;
+        std::lock_guard lock(g_repairLock);
+        _status.hidden = NO;
+        _status.text = [NSString stringWithUTF8String:(g_repairText + " · กรุณารอสักครู่").c_str()];
+        [_downloadPanel bringSubviewToFront:_status];
+        return;
+    }
     NSString* why = nil, * expires = nil;
     if (!PESHasValidKeyAt(nil, &why, nil, &expires)) { [self askForKey:why]; return; }
     if (![expires isEqualToString:@"never"] && !_keyTimeChecked) {
@@ -1786,6 +2391,577 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     [self startWhenFilesAreThere];
 }
 
+// --- Patch store: download a patch and install it through the normal import
+// path (install::ImportPatches on the Inbox, then RepairModPackages to unpack
+// any CON-wrapped archives). Reuses PESDownloadManager. Entries are the patches
+// confirmed to load on device; the 2019/2020 pack is held back until its loader
+// hang is fixed. ---
+- (NSArray<NSDictionary*>*)patchCatalog
+{
+    return @[
+        @{ @"id": @"thai", @"name": @"แพทช์ภาษาไทย",
+           @"desc": @"เมนู ชื่อทีม และข้อความในเกมเป็นภาษาไทย",
+           // GitHub release assets: no download cap or captcha (Pixeldrain answered 403).
+           @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-thai/pes17.zip" },
+        // About 6 GB, one file per download (GitHub names "Version Kits.cpk" as
+        // "Version.Kits.cpk"; each lands under the name DpFileList.bin asks for).
+        @{ @"id": @"dlc1718", @"name": @"แพทช์ DLC 17/18 (สนาม ป้าย ชุด หน้า รองเท้า · 6 GB)",
+           @"desc": @"สนาม ป้ายโฆษณา ชุดแข่ง หน้านักเตะ รองเท้า",
+           @"files": @[
+               @{ @"name": @"DpFileList.bin", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/DpFileList.bin" },
+               @{ @"name": @"dt80_100U_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/dt80_100U_x36.cpk" },
+               @{ @"name": @"dt80_200U_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/dt80_200U_x36.cpk" },
+               @{ @"name": @"dt80_300U_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/dt80_300U_x36.cpk" },
+               @{ @"name": @"Version Adboard.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Adboard.cpk" },
+               @{ @"name": @"Version Boots.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Boots.cpk" },
+               @{ @"name": @"Version Kits.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Kits.cpk" },
+               @{ @"name": @"Version Stadium.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Stadium.cpk" },
+               @{ @"name": @"Version Faces 1.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Faces.1.cpk" },
+               @{ @"name": @"Version Faces 2.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/patch-dlc-1718/Version.Faces.2.cpk" },
+           ] },
+        // Small club crest / team-logo patch from the Patch-recomp release.
+        @{ @"id": @"team-logos", @"name": @"แพทช์โลโก้ทีม / ตราสโมสร",
+           @"desc": @"เพิ่มตราสโมสรและโลโก้ทีม · 3 ไฟล์ CPK",
+           @"files": @[
+               @{ @"name": @"dt10_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Patch-recomp/dt10_x36.cpk" },
+               @{ @"name": @"dt15_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Patch-recomp/dt15_x36.cpk" },
+               @{ @"name": @"dt34_x36.cpk", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Patch-recomp/dt34_x36.cpk" },
+           ] },
+    ];
+}
+
+- (void)patchAlert:(NSString*)title message:(NSString*)msg
+{
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:title message:msg
+        preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+// --- Save files: pick an option file (EDIT00000000, a CON package, or a .zip
+// holding one) in Files and install it into saves/ right away, through the same
+// import the Inbox uses (install::ImportPatches files it by name or by package).
+- (void)chooseSaves
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    if (g_started.load()) {
+        [self patchAlert:@"เกมกำลังเล่นอยู่" message:@"ปิดเกมให้สนิทแล้วเปิดแอพใหม่ ก่อนติดตั้งไฟล์เซฟนะครับ"];
+        return;
+    }
+    if (_downloadManager.isRunning || g_installing.load()) {
+        [self patchAlert:@"กำลังดาวน์โหลดอื่นอยู่" message:@"รอให้ดาวน์โหลด/ติดตั้งที่ค้างอยู่เสร็จก่อนนะครับ"];
+        return;
+    }
+    _pickingSaves = true;
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
+        initWithDocumentTypes:@[@"public.data", @"public.item"] inMode:UIDocumentPickerModeImport];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)installPickedSaves:(NSArray<NSURL*>*)urls
+{
+    std::filesystem::path ext = std::filesystem::path(g_modsFolder).parent_path();
+    // A scratch inbox of its own, so nothing else waiting in PatchInbox or Inbox
+    // is swept in with the save.
+    std::filesystem::path inbox = ext / "SaveInbox";
+    std::filesystem::path savesP = ext / "saves";
+    std::error_code ec;
+    std::filesystem::create_directories(inbox, ec);
+    std::filesystem::create_directories(savesP, ec);
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSUInteger copied = 0;
+    for (NSURL* url in urls) {
+        BOOL scoped = [url startAccessingSecurityScopedResource];
+        NSString* dest = [NSString stringWithUTF8String:(inbox / url.lastPathComponent.UTF8String).c_str()];
+        [fm removeItemAtPath:dest error:nil];
+        NSError* err = nil;
+        if ([fm copyItemAtURL:url toURL:[NSURL fileURLWithPath:dest] error:&err]) copied++;
+        else LOGW("ios: could not copy save %s: %s", url.lastPathComponent.UTF8String,
+                  err.localizedDescription.UTF8String);
+        if (scoped) [url stopAccessingSecurityScopedResource];
+    }
+    if (!copied) { [self patchAlert:@"ติดตั้งไม่สำเร็จ" message:@"คัดลอกไฟล์ที่เลือกไม่ได้"]; return; }
+
+    UIAlertController* inst = [UIAlertController alertControllerWithTitle:@"กำลังติดตั้งไฟล์เซฟ…"
+        message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [self presentViewController:inst animated:YES completion:nil];
+    const std::string inboxS = inbox.string(), modsS = g_modsFolder, savesS = savesP.string();
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        std::string report;
+        install::PatchFolders folders{ inboxS, modsS, savesS };
+        const int imported = install::ImportPatches(folders, report);
+        LOGI("saves: imported %d; report:\n%s", imported, report.c_str());
+        // What went where, one line per save folder written.
+        std::string saved, other;
+        size_t at = 0;
+        while (at < report.size()) {
+            size_t end = report.find('\n', at);
+            if (end == std::string::npos) end = report.size();
+            const std::string line = report.substr(at, end - at);
+            at = end + 1;
+            const size_t s = line.find("saves/");
+            if (s == std::string::npos || line.find(".bak") != std::string::npos) {
+                if (const size_t m = line.find("mods/"); m != std::string::npos)
+                    other += line.substr(m, line.find(' ', m) - m) + "\n";
+                continue;
+            }
+            std::string where = line.substr(s);
+            if (const size_t sp = where.find(' '); sp != std::string::npos) where.resize(sp);
+            if (saved.find(where) == std::string::npos) saved += where + "\n";
+        }
+        NSString* savedN = [NSString stringWithUTF8String:saved.c_str()] ?: @"";
+        NSString* otherN = [NSString stringWithUTF8String:other.c_str()] ?: @"";
+        NSString* reportN = [NSString stringWithUTF8String:report.substr(0, 600).c_str()] ?: @"";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [inst dismissViewControllerAnimated:YES completion:^{
+                if (savedN.length) {
+                    NSString* msg = [NSString stringWithFormat:@"%@\nเซฟเดิม (ถ้ามี) เก็บไว้เป็น .bak\nเปิดเกมได้เลย", savedN];
+                    if (otherN.length) msg = [msg stringByAppendingFormat:@"\n\nไฟล์อื่นลง Mods:\n%@", otherN];
+                    if ([reportN containsString:@"cut short"])
+                        msg = [msg stringByAppendingString:@"\n\n⚠️ ไฟล์เซฟไม่ครบ (ขาดท้ายไฟล์) แอพเติมส่วนที่ขาดให้แล้ว ถ้าเกมบอกว่าเซฟเสีย ให้หาไฟล์ที่ครบมาใส่ใหม่"];
+                    [self patchAlert:@"ติดตั้งไฟล์เซฟแล้ว ✓" message:msg];
+                } else if (imported > 0) {
+                    [self patchAlert:@"ไม่พบไฟล์เซฟ"
+                        message:[NSString stringWithFormat:@"ไฟล์ที่เลือกถูกลงใน Mods แทน:\n%@\nไฟล์เซฟต้องชื่อ EDIT00000000 หรือเป็นแพ็กเกจเซฟ Xbox 360", otherN]];
+                } else {
+                    NSString* why = reportN.length ? reportN : @"ดูรายละเอียดใน PES2018/SaveInbox/imported.txt";
+                    if ([reportN containsString:@"cut short"])
+                        why = [@"ไฟล์ไม่ครบ (น่าจะโหลดหรือคัดลอกมาไม่สุด) ลองโหลดไฟล์ใหม่อีกครั้ง\n\n" stringByAppendingString:reportN];
+                    [self patchAlert:@"ติดตั้งไม่สำเร็จ" message:why];
+                }
+            }];
+        });
+    });
+}
+
+- (void)showPatchStore
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    if (_downloadManager.isRunning || g_installing.load()) {
+        [self patchAlert:@"กำลังดาวน์โหลดอื่นอยู่" message:@"รอให้การดาวน์โหลด/ติดตั้งที่ค้างอยู่เสร็จก่อนนะครับ"];
+        return;
+    }
+    // Full-screen catalogue: long Thai patch names wrap instead of being cut off
+    // by the narrow UIAlertController action sheet.
+    UIViewController* page = [UIViewController new];
+    page.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+    page.view.opaque = YES;
+    page.view.backgroundColor = [UIColor colorWithRed:0.025 green:0.035 blue:0.065 alpha:1];
+    UIStackView* root = [UIStackView new];
+    root.axis = UILayoutConstraintAxisVertical; root.spacing = 12; root.translatesAutoresizingMaskIntoConstraints = NO;
+    [page.view addSubview:root];
+    [NSLayoutConstraint activateConstraints:@[
+        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:18],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-18],
+        [root.topAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.topAnchor constant:18],
+        [root.bottomAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.bottomAnchor constant:-14]
+    ]];
+    UILabel* title = [UILabel new]; title.text = @"คลังดาวน์โหลดแพทช์";
+    title.textColor = UIColor.whiteColor; title.font = [UIFont systemFontOfSize:25 weight:UIFontWeightBold];
+    [root addArrangedSubview:title];
+    UILabel* hint = [UILabel new]; hint.text = @"เลือกแพทช์ที่ต้องการ ระบบจะดาวน์โหลดและติดตั้งให้อัตโนมัติ";
+    hint.textColor = [UIColor colorWithWhite:0.78 alpha:1]; hint.font = [UIFont systemFontOfSize:14];
+    hint.numberOfLines = 0; [root addArrangedSubview:hint];
+    UIScrollView* scroll = [UIScrollView new]; scroll.alwaysBounceVertical = YES; scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [root addArrangedSubview:scroll];
+    UIStackView* rows = [UIStackView new]; rows.axis = UILayoutConstraintAxisVertical; rows.spacing = 10;
+    rows.translatesAutoresizingMaskIntoConstraints = NO; [scroll addSubview:rows];
+    [NSLayoutConstraint activateConstraints:@[
+        [rows.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [rows.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [rows.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [rows.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [rows.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor]
+    ]];
+    NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+    for (NSDictionary* patch in [self patchCatalog]) {
+        NSString* key = [@"installed_patch_" stringByAppendingString:patch[@"id"]];
+        BOOL installed = [ud boolForKey:key];
+        NSString* prefix = installed ? @"✓  ติดตั้งแล้ว · โหลดซ้ำได้" : @"⬇  ดาวน์โหลดและติดตั้ง";
+        NSString* text = [NSString stringWithFormat:@"%@\n%@\n%@", prefix, patch[@"name"], patch[@"desc"] ?: @""];
+        UIButton* button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        button.titleLabel.numberOfLines = 0; button.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
+        button.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+        button.contentEdgeInsets = UIEdgeInsetsMake(14, 16, 14, 16);
+        button.backgroundColor = [UIColor colorWithRed:0.08 green:0.12 blue:0.20 alpha:1];
+        button.layer.cornerRadius = 13; button.layer.borderWidth = 1;
+        button.layer.borderColor = [UIColor colorWithRed:0.15 green:0.48 blue:0.78 alpha:0.85].CGColor;
+        [button setTitle:text forState:UIControlStateNormal]; [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        [button addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+            [page dismissViewControllerAnimated:YES completion:^{ [self startPatchDownload:patch]; }];
+        }] forControlEvents:UIControlEventTouchUpInside];
+        [rows addArrangedSubview:button]; [button.heightAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
+    }
+    UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    close.backgroundColor = [UIColor colorWithRed:0.45 green:0.06 blue:0.08 alpha:1]; close.layer.cornerRadius = 11;
+    [close.heightAnchor constraintEqualToConstant:48].active = YES;
+    [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:nil];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:close];
+    [self presentViewController:page animated:YES completion:nil];
+}
+
+- (void)showSaveStore
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    if (g_started.load()) {
+        [self patchAlert:@"เกมกำลังเล่นอยู่" message:@"ปิดเกมให้สนิทแล้วเปิดแอพใหม่ ก่อนติดตั้งไฟล์เซฟนะครับ"];
+        return;
+    }
+    if (_downloadManager.isRunning || g_installing.load()) {
+        [self patchAlert:@"กำลังดาวน์โหลดอื่นอยู่" message:@"รอให้ดาวน์โหลด/ติดตั้งที่ค้างอยู่เสร็จก่อนนะครับ"];
+        return;
+    }
+    UIViewController* page = [UIViewController new];
+    page.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+    page.view.opaque = YES;
+    page.view.backgroundColor = [UIColor colorWithRed:0.025 green:0.035 blue:0.065 alpha:1];
+    UIStackView* root = [UIStackView new]; root.axis = UILayoutConstraintAxisVertical; root.spacing = 12;
+    root.translatesAutoresizingMaskIntoConstraints = NO; [page.view addSubview:root];
+    [NSLayoutConstraint activateConstraints:@[
+        [root.leadingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.leadingAnchor constant:20],
+        [root.trailingAnchor constraintEqualToAnchor:page.view.safeAreaLayoutGuide.trailingAnchor constant:-20],
+        [root.centerYAnchor constraintEqualToAnchor:page.view.centerYAnchor]
+    ]];
+    UILabel* title = [UILabel new]; title.text = @"ดาวน์โหลด / ติดตั้งไฟล์เซฟ";
+    title.textColor = UIColor.whiteColor; title.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
+    [root addArrangedSubview:title];
+    UILabel* detail = [UILabel new]; detail.text = @"ไฟล์เซฟ Option File สำหรับ PES 2017 จะติดตั้งลงโฟลเดอร์ saves อัตโนมัติ";
+    detail.textColor = [UIColor colorWithWhite:0.78 alpha:1]; detail.font = [UIFont systemFontOfSize:14];
+    detail.numberOfLines = 0; [root addArrangedSubview:detail];
+    UIButton* download = [UIButton buttonWithType:UIButtonTypeSystem];
+    download.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    download.contentEdgeInsets = UIEdgeInsetsMake(16, 16, 16, 16); download.titleLabel.numberOfLines = 0;
+    download.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    [download setTitle:@"⬇  ดาวน์โหลดเซฟ / Option File\nEDIT00000000 · 5.2 MB\nดาวน์โหลดแล้วติดตั้งให้อัตโนมัติ" forState:UIControlStateNormal];
+    [download setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    download.backgroundColor = [UIColor colorWithRed:0.08 green:0.12 blue:0.20 alpha:1]; download.layer.cornerRadius = 13;
+    download.layer.borderWidth = 1; download.layer.borderColor = [UIColor colorWithRed:0.15 green:0.48 blue:0.78 alpha:0.85].CGColor;
+    [download.heightAnchor constraintGreaterThanOrEqualToConstant:92].active = YES;
+    NSDictionary* savePatch = @{
+        @"id": @"save-option-file", @"name": @"เซฟ / Option File (EDIT00000000)",
+        // Keep the original save filename: ImportPatches derives the save slot
+        // from EDIT00000000 and installs the raw file as saves/EDIT00000000/data.bin.
+        @"files": @[
+            @{ @"name": @"EDIT00000000", @"url": @"https://github.com/jamesmith97/pes2017-thai/releases/download/Save-PatchDLC/EDIT00000000" }
+        ]
+    };
+    [download addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:^{ [self startPatchDownload:savePatch]; }];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:download];
+    UIButton* local = [UIButton buttonWithType:UIButtonTypeSystem];
+    [local setTitle:@"เลือกไฟล์เซฟจากแอป Files" forState:UIControlStateNormal];
+    [local setTitleColor:UIColor.whiteColor forState:UIControlStateNormal]; local.backgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
+    local.layer.cornerRadius = 11; [local.heightAnchor constraintEqualToConstant:48].active = YES;
+    [local addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:^{ [self chooseSaves]; }];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:local];
+    UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"ปิด" forState:UIControlStateNormal]; [close setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [close.heightAnchor constraintEqualToConstant:44].active = YES;
+    [close addAction:[UIAction actionWithHandler:^(__kindof UIAction* action) {
+        [page dismissViewControllerAnimated:YES completion:nil];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:close];
+    [self presentViewController:page animated:YES completion:nil];
+}
+
+- (void)startPatchDownload:(NSDictionary*)p
+{
+    if ([p[@"files"] isKindOfClass:NSArray.class]) { [self startPatchFiles:p index:0]; return; }
+    NSURL* url = [NSURL URLWithString:p[@"url"]];
+    if (!url) { [self patchAlert:@"ลิงก์ไม่ถูกต้อง" message:p[@"name"]]; return; }
+    if (!_downloadManager) _downloadManager = [PESDownloadManager sharedManager];
+
+    // The download folder (PatchInbox — iOS forbids the app writing Documents/Inbox).
+    std::filesystem::path pinbox = std::filesystem::path(g_modsFolder).parent_path() / "PatchInbox";
+    std::error_code ec; std::filesystem::create_directories(pinbox, ec);
+    NSString* tmpPath = [NSString stringWithUTF8String:
+        (pinbox / [NSString stringWithFormat:@"patch-%@.part", NSUUID.UUID.UUIDString].UTF8String).c_str()];
+
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    UIAlertController* prog = [UIAlertController
+        alertControllerWithTitle:[NSString stringWithFormat:@"กำลังดาวน์โหลด\n%@", p[@"name"]]
+        message:@"เริ่มดาวน์โหลด… (หลายสาย)" preferredStyle:UIAlertControllerStyleAlert];
+    [prog addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel
+        handler:^(UIAlertAction* _){ cancel->store(true); [self->_downloadManager cancel]; }]];
+    [self presentViewController:prog animated:YES completion:nil];
+
+    // Try the fast path first: up to 8 parallel range connections, which saturate
+    // a per-connection-throttled host. If the server will not do ranges, fall
+    // back to the plain single-stream download.
+    __block CFAbsoluteTime lastT = CFAbsoluteTimeGetCurrent();
+    __block uint64_t lastB = 0;
+    NSDictionary* pc = p;
+    // As many ranges as DownloadToFile opens for this host (remote_image.mm).
+    NSString* streamHost = url.host.lowercaseString ?: @"";
+    const int streams = ([streamHost isEqualToString:@"github.com"] ||
+                         [streamHost hasSuffix:@".githubusercontent.com"]) ? 8 : 4;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        std::string why;
+        bool ok = ios::remote::DownloadToFile(url, @{}, tmpPath, cancel.get(),
+            ^(uint64_t received, uint64_t total) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (!prog.presentingViewController) return;
+                    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+                    double dt = now - lastT;
+                    double speed = dt > 0.3 ? double(received - lastB) / dt : 0;
+                    if (dt > 0.3) { lastT = now; lastB = received; }
+                    NSString* got = [NSByteCountFormatter stringFromByteCount:int64_t(received) countStyle:NSByteCountFormatterCountStyleFile];
+                    NSString* tot = [NSByteCountFormatter stringFromByteCount:int64_t(total) countStyle:NSByteCountFormatterCountStyleFile];
+                    double pct = total ? 100.0 * double(received) / double(total) : 0;
+                    if (speed > 0)
+                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s (%d สาย)",
+                            pct, got, tot, speed / 1048576.0, streams];
+                    else
+                        prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ (%d สาย)", pct, got, tot, streams];
+                });
+            }, why);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (cancel->load()) { [prog dismissViewControllerAnimated:YES completion:nil]; return; }
+            if (ok) {
+                NSString* finalPath = [self finalizePatchFile:tmpPath];
+                [prog dismissViewControllerAnimated:YES completion:^{
+                    [self installDownloadedPatch:pc fileURL:[NSURL fileURLWithPath:finalPath]];
+                }];
+            } else {
+                LOGI("patch-store: parallel download fell back to single stream: %s", why.c_str());
+                [NSFileManager.defaultManager removeItemAtPath:tmpPath error:nil];
+                [prog dismissViewControllerAnimated:YES completion:^{
+                    [self startPatchDownloadSingle:pc];
+                }];
+            }
+        });
+    });
+}
+
+// A patch made of several files (a big one: each .cpk is its own download, as
+// hosts cap a file at 2 GB and the in-app unzip has no zip64). Catalog entry:
+// @"files": @[ @{ @"name": @"Version Kits.cpk", @"url": @"https://..." }, ... ].
+// Each lands in PatchInbox under its own name -- DpFileList.bin asks for the
+// archives by name -- one after another. A file already there is a finished
+// earlier download (the name is only given once a download completes), so an
+// interrupted patch resumes with the next file. The import runs once at the end.
+- (void)startPatchFiles:(NSDictionary*)p index:(NSUInteger)index
+{
+    NSArray<NSDictionary*>* files = p[@"files"];
+    std::filesystem::path pinbox = std::filesystem::path(g_modsFolder).parent_path() / "PatchInbox";
+    std::error_code ec; std::filesystem::create_directories(pinbox, ec);
+    NSString* inboxPath = [NSString stringWithUTF8String:pinbox.c_str()];
+    NSFileManager* fm = NSFileManager.defaultManager;
+    while (index < files.count &&
+           [fm fileExistsAtPath:[inboxPath stringByAppendingPathComponent:files[index][@"name"]]])
+        index++;
+    if (index >= files.count) {
+        NSString* first = [inboxPath stringByAppendingPathComponent:files.firstObject[@"name"]];
+        [self installDownloadedPatch:p fileURL:[NSURL fileURLWithPath:first]];
+        return;
+    }
+    NSDictionary* f = files[index];
+    NSURL* url = [NSURL URLWithString:f[@"url"]];
+    NSString* name = f[@"name"];
+    if (!url || name.length == 0 || [name containsString:@"/"]) {
+        [self patchAlert:@"ลิงก์ไม่ถูกต้อง" message:name ?: p[@"name"]];
+        return;
+    }
+    if (!_downloadManager) _downloadManager = [PESDownloadManager sharedManager];
+    NSString* finalPath = [inboxPath stringByAppendingPathComponent:name];
+    NSString* tmpPath = [finalPath stringByAppendingString:@".part"];
+    [fm removeItemAtPath:tmpPath error:nil];
+
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    UIAlertController* prog = [UIAlertController
+        alertControllerWithTitle:[NSString stringWithFormat:@"กำลังดาวน์โหลด %@\nไฟล์ %lu/%lu · %@",
+            p[@"name"], (unsigned long)(index + 1), (unsigned long)files.count, name]
+        message:@"เริ่มดาวน์โหลด…" preferredStyle:UIAlertControllerStyleAlert];
+    [prog addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel
+        handler:^(UIAlertAction* _){ cancel->store(true); [self->_downloadManager cancel]; }]];
+    [self presentViewController:prog animated:YES completion:nil];
+
+    __block CFAbsoluteTime lastT = CFAbsoluteTimeGetCurrent();
+    __block uint64_t lastB = 0;
+    NSDictionary* pc = p;
+    // As many ranges as DownloadToFile opens for this host (remote_image.mm).
+    NSString* streamHost = url.host.lowercaseString ?: @"";
+    const int streams = ([streamHost isEqualToString:@"github.com"] ||
+                         [streamHost hasSuffix:@".githubusercontent.com"]) ? 8 : 4;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        std::string why;
+        bool ok = ios::remote::DownloadToFile(url, @{}, tmpPath, cancel.get(),
+            ^(uint64_t received, uint64_t total) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (!prog.presentingViewController) return;
+                    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+                    double dt = now - lastT;
+                    double speed = dt > 0.3 ? double(received - lastB) / dt : 0;
+                    if (dt > 0.3) { lastT = now; lastB = received; }
+                    NSString* got = [NSByteCountFormatter stringFromByteCount:int64_t(received) countStyle:NSByteCountFormatterCountStyleFile];
+                    NSString* tot = [NSByteCountFormatter stringFromByteCount:int64_t(total) countStyle:NSByteCountFormatterCountStyleFile];
+                    double pct = total ? 100.0 * double(received) / double(total) : 0;
+                    prog.message = speed > 0
+                        ? [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s (%d สาย)", pct, got, tot, speed / 1048576.0, streams]
+                        : [NSString stringWithFormat:@"%.0f%% · %@ / %@ (%d สาย)", pct, got, tot, streams];
+                });
+            }, why);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (cancel->load()) {
+                [NSFileManager.defaultManager removeItemAtPath:tmpPath error:nil];
+                [prog dismissViewControllerAnimated:YES completion:nil];
+                return;
+            }
+            NSError* mvErr = nil;
+            bool done = ok;  // `ok` is captured by the block, so read-only here
+            if (done) {
+                [NSFileManager.defaultManager removeItemAtPath:finalPath error:nil];
+                done = [NSFileManager.defaultManager moveItemAtPath:tmpPath toPath:finalPath error:&mvErr];
+            }
+            if (!done) {
+                LOGW("patch-store: %s failed: %s", name.UTF8String, why.c_str());
+                [NSFileManager.defaultManager removeItemAtPath:tmpPath error:nil];
+                [prog dismissViewControllerAnimated:YES completion:^{
+                    [self patchAlert:@"ดาวน์โหลดไม่สำเร็จ"
+                        message:[NSString stringWithFormat:@"%@\n%s\n\nกดโหลดแพทช์นี้อีกครั้ง จะต่อจากไฟล์ที่ค้าง ไฟล์ที่เสร็จแล้วไม่ต้องโหลดใหม่",
+                                 name, why.c_str()]];
+                }];
+                return;
+            }
+            [prog dismissViewControllerAnimated:YES completion:^{
+                [self startPatchFiles:pc index:index + 1];
+            }];
+        });
+    });
+}
+
+// The first 4 bytes decide the extension so the importer names it right; a zip
+// is still detected by magic even if this leaves it, so a rename failure is safe.
+- (NSString*)finalizePatchFile:(NSString*)tmpPath
+{
+    NSString* ext = @"bin";
+    NSFileHandle* fh = [NSFileHandle fileHandleForReadingAtPath:tmpPath];
+    NSData* head = [fh readDataOfLength:4];
+    [fh closeFile];
+    if (head.length == 4) {
+        const unsigned char* m = (const unsigned char*)head.bytes;
+        if (m[0]=='P'&&m[1]=='K'&&m[2]==3&&m[3]==4) ext=@"zip";
+        else if ((m[0]=='C'&&m[1]=='O'&&m[2]=='N'&&m[3]==' ') ||
+                 (m[0]=='L'&&m[1]=='I'&&m[2]=='V'&&m[3]=='E') ||
+                 (m[0]=='P'&&m[1]=='I'&&m[2]=='R'&&m[3]=='S')) ext=@"con";
+        else if (m[0]=='C'&&m[1]=='P'&&m[2]=='K'&&m[3]==' ') ext=@"cpk";
+    }
+    NSString* finalPath = [tmpPath.stringByDeletingLastPathComponent stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"patch-%@.%@", NSUUID.UUID.UUIDString, ext]];
+    [NSFileManager.defaultManager removeItemAtPath:finalPath error:nil];
+    if (![NSFileManager.defaultManager moveItemAtPath:tmpPath toPath:finalPath error:nil]) return tmpPath;
+    return finalPath;
+}
+
+- (void)startPatchDownloadSingle:(NSDictionary*)p
+{
+    NSURL* url = [NSURL URLWithString:p[@"url"]];
+    if (!url) { [self patchAlert:@"ลิงก์ไม่ถูกต้อง" message:p[@"name"]]; return; }
+    if (!_downloadManager) _downloadManager = [PESDownloadManager sharedManager];
+
+    UIAlertController* prog = [UIAlertController
+        alertControllerWithTitle:[NSString stringWithFormat:@"กำลังดาวน์โหลด\n%@", p[@"name"]]
+        message:@"เริ่มดาวน์โหลด…" preferredStyle:UIAlertControllerStyleAlert];
+    [prog addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel
+        handler:^(UIAlertAction* _){ [self->_downloadManager cancel]; }]];
+    [self presentViewController:prog animated:YES completion:nil];
+
+    [_downloadManager startPatchURL:url progress:^(int64_t received, int64_t expected, double speed) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!prog.presentingViewController) return;
+            NSString* got = [NSByteCountFormatter stringFromByteCount:received countStyle:NSByteCountFormatterCountStyleFile];
+            if (expected > 0) {
+                double pct = 100.0 * double(received) / double(expected);
+                NSString* tot = [NSByteCountFormatter stringFromByteCount:expected countStyle:NSByteCountFormatterCountStyleFile];
+                prog.message = [NSString stringWithFormat:@"%.0f%% · %@ / %@ · %.1f MB/s",
+                    pct, got, tot, speed / 1048576.0];
+            } else {
+                prog.message = [NSString stringWithFormat:@"%@ · %.1f MB/s", got, speed / 1048576.0];
+            }
+        });
+    } completion:^(NSURL* fileURL, NSString* sha256, NSError* error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [prog dismissViewControllerAnimated:YES completion:^{
+                if (error || !fileURL) {
+                    [self patchAlert:@"ดาวน์โหลดไม่สำเร็จ"
+                        message:(error.localizedDescription ?: @"ไม่พบไฟล์ที่ดาวน์โหลด")];
+                    return;
+                }
+                [self installDownloadedPatch:p fileURL:fileURL];
+            }];
+        });
+    }];
+}
+
+- (void)installDownloadedPatch:(NSDictionary*)p fileURL:(NSURL*)fileURL
+{
+    std::filesystem::path ext = std::filesystem::path(g_modsFolder).parent_path();
+    // NOT "Inbox": iOS reserves Documents/Inbox and forbids the app from writing
+    // there. download.mm patch mode lands the file in Documents/PatchInbox, so
+    // import from the same app-owned folder.
+    std::filesystem::path inbox = ext / "PatchInbox";
+    std::filesystem::path savesP = ext / "saves";
+    std::error_code ec; std::filesystem::create_directories(inbox, ec);
+
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSString* inboxPath = [NSString stringWithUTF8String:inbox.c_str()];
+    // The patch download already lands inside PatchInbox (download.mm patch mode),
+    // so only move a file that came from somewhere else — never remove+move onto
+    // itself, which would delete the download.
+    if (![fileURL.path hasPrefix:[inboxPath stringByAppendingString:@"/"]]) {
+        NSString* origName = fileURL.lastPathComponent;
+        if (origName.length == 0 || [origName rangeOfString:@"."].location == NSNotFound)
+            origName = [NSString stringWithFormat:@"%@.patch", p[@"id"]];   // import detects zip/CON by magic
+        NSString* destPath = [NSString stringWithUTF8String:(inbox / origName.UTF8String).c_str()];
+        [fm removeItemAtPath:destPath error:nil];
+        NSError* mvErr = nil;
+        if (![fm moveItemAtPath:fileURL.path toPath:destPath error:&mvErr])
+            [fm copyItemAtPath:fileURL.path toPath:destPath error:&mvErr];
+    }
+
+    UIAlertController* inst = [UIAlertController alertControllerWithTitle:@"กำลังแกะและติดตั้งแพทช์…"
+        message:p[@"name"] preferredStyle:UIAlertControllerStyleAlert];
+    [self presentViewController:inst animated:YES completion:nil];
+
+    const std::string inboxS = inbox.string(), modsS = g_modsFolder, savesS = savesP.string();
+    NSString* pid = p[@"id"];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        std::string report;
+        install::PatchFolders folders{ inboxS, modsS, savesS };
+        int imported = install::ImportPatches(folders, report);
+        LOGI("patch-store: imported %d; report:\n%s", imported, report.c_str());
+        std::string repairReport;
+        install::RepairModPackages(modsS, savesS, repairReport);
+        // Several mods may each ship a DpFileList.bin: join them into one.
+        install::MergeDpFileLists(modsS, repairReport);
+        LOGI("patch-store: repair report:\n%s", repairReport.c_str());
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [inst dismissViewControllerAnimated:YES completion:^{
+                if (imported > 0) {
+                    [NSUserDefaults.standardUserDefaults setBool:YES
+                        forKey:[@"installed_patch_" stringByAppendingString:pid]];
+                    [self patchAlert:@"ติดตั้งแพทช์เสร็จแล้ว ✓"
+                        message:@"เปิดเกมได้เลย ถ้าเกมเปิดอยู่ให้ปิดแล้วเปิดใหม่"];
+                } else {
+                    [self patchAlert:@"ติดตั้งไม่สำเร็จ"
+                        message:@"ไฟล์ที่ดาวน์โหลดมาไม่ใช่แพทช์ที่นำเข้าได้ (ลองใหม่อีกครั้ง)"];
+                }
+            }];
+        });
+    });
+}
+
 - (void)showAbout
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
@@ -1804,7 +2980,13 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
          @"• กุญแจมีวันหมดอายุได้ ตรวจเวลาจากอินเทอร์เน็ต\n"
          @"• แผงสถานะเกม: ไฟล์เกม เซฟ ความละเอียด จอย กุญแจ\n"
          @"• นำเข้า MOD / PATCH และหน้าตั้งค่าสำหรับ iOS\n"
-         @"• ไอคอนและชื่อ PES 2018 ทั้งแอป\n\n"
+         @"• ไอคอนและชื่อ PES 2018 ทั้งแอป\n"
+         @"• ปุ่มลูกบอลลอย ⚽ เปิด/ปิด HUD และปรับความทึบ\n"
+         @"• HUD: FPS แรม อุณหภูมิ แบตเตอรี่ และเวลา\n"
+         @"• ต่อจอทีวีผ่าน HDMI (มือถือเป็นจอย)\n"
+         @"• เพลงพื้นหลังหน้า Launcher (Documents/Music)\n"
+         @"• ป้ายบอกสถานะแรม (ปลดแรมแล้วหรือยัง)\n"
+         @"• แตกไฟล์แพทช์ .zip / แพ็กใหญ่อัตโนมัติ และ skip.txt\n\n"
          @"v1.0.0 · แก้ไข\n"
          @"• แก้ภาพกระพริบหลังปิดเมนูตั้งค่า\n"
          @"• เมนูเปิด/ปิดแบบค่อยๆ จางลื่นๆ ไม่สไลด์กระตุก\n"
@@ -1883,14 +3065,13 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     unsigned long long total = 0;
     NSUInteger cpk = 0;
     BOOL hasXex = NO, hasNxeart = NO;
-    NSMutableArray<NSString*>* rows = [NSMutableArray array];
-    for (NSString* name in [names sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]) {
+    // Scan the game folder for the summary only -- the per-file list is not shown.
+    for (NSString* name in names) {
     NSString* full = [root stringByAppendingPathComponent:name]; BOOL directory = NO;
     if (![fm fileExistsAtPath:full isDirectory:&directory] || directory) continue;
     unsigned long long size = [[[fm attributesOfItemAtPath:full error:nil] objectForKey:NSFileSize] unsignedLongLongValue];
     total += size; NSString* lower = name.lowercaseString;
     if ([lower hasSuffix:@".cpk"]) cpk++; if ([lower isEqualToString:@"default.xex"]) hasXex = YES; if ([lower isEqualToString:@"nxeart"]) hasNxeart = YES;
-    [rows addObject:[NSString stringWithFormat:@"%@ · %.1f MB", name, double(size) / (1024.0 * 1024.0)]];
     }
     NSString* detail = rows.count == 0 ? @"ยังไม่มีไฟล์เกม · ติดตั้งจาก ISO ได้ที่ปุ่มด้านล่าง" :
         [NSString stringWithFormat:@"สถานะ: %@\ndefault.xex: %@ · CPK: %lu ไฟล์\nทั้งหมด %lu ไฟล์ · %.2f GB",
@@ -2175,7 +3356,8 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
             @{@"key":@"resolution", @"title":@"ความละเอียด", @"options":@[
                 @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
                 @{@"title":@"Native · 1280 × 720", @"value":@"native"},
-                @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"}]},
+                @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"},
+                @{@"title":@"Sharp · 1080p + FSR", @"value":@"fsr1080"}]},
             @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];
@@ -2189,6 +3371,8 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"crowd", @"title":@"ผู้ชมในสนาม", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด · เพิ่มประสิทธิภาพ", @"value":@NO}]},
+            @{@"key":@"launcher_music", @"title":@"เพลงหน้าเมนู (โฟลเดอร์ Music)", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"aniso", @"title":@"Texture filtering", @"options":@[
                 @{@"title":@"4×", @"value":@"4"}, @{@"title":@"8×", @"value":@"8"},
                 @{@"title":@"16×", @"value":@"16"}]},
@@ -2290,7 +3474,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 - (void)showLauncherSettings
 {
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalPresentationStyle = UIModalPresentationOverFullScreen;
     page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
     const CGFloat scale = MIN(1.12, MAX(0.86, MIN(self.view.bounds.size.width, self.view.bounds.size.height) / 390.0));
@@ -2414,7 +3598,8 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
             @{@"key":@"resolution", @"title":@"ความละเอียด", @"options":@[
                 @{@"title":@"ประหยัด · 960 × 540", @"value":@"performance"},
                 @{@"title":@"Native · 1280 × 720", @"value":@"native"},
-                @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"}]},
+                @{@"title":@"Sharp · 720p + FSR", @"value":@"sharp"},
+                @{@"title":@"Sharp · 1080p + FSR", @"value":@"fsr1080"}]},
             @{@"key":@"widescreen", @"title":@"อัตราส่วนเต็มจอ", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]}
         ];
@@ -2428,6 +3613,8 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"crowd", @"title":@"ผู้ชมในสนาม", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด · เพิ่มประสิทธิภาพ", @"value":@NO}]},
+            @{@"key":@"launcher_music", @"title":@"เพลงหน้าเมนู (โฟลเดอร์ Music)", @"options":@[
+                @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"aniso", @"title":@"Texture filtering", @"options":@[
                 @{@"title":@"4×", @"value":@"4"}, @{@"title":@"8×", @"value":@"8"},
                 @{@"title":@"16×", @"value":@"16"}]},
@@ -2496,7 +3683,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     }
 
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalPresentationStyle = UIModalPresentationOverFullScreen;
     page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
     const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
@@ -2598,7 +3785,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 - (void)showLauncherSettingChoice:(NSDictionary*)item category:(NSString*)category
 {
     UIViewController* page = [UIViewController new];
-    page.modalPresentationStyle = UIModalPresentationFullScreen;
+    page.modalPresentationStyle = UIModalPresentationOverFullScreen;
     page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     page.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
     const CGFloat shortSide = MIN(self.view.bounds.size.width, self.view.bounds.size.height);
@@ -2745,7 +3932,178 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     }
     if (@available(iOS 15.0, *)) _tick.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
     [_tick addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    [self startLauncherMusic];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(launcherMusicSettingChanged)
+                                               name:NSUserDefaultsDidChangeNotification object:nil];
     [self startWhenFilesAreThere];
+    // [self checkForUpdateOnce];   // reads the PES 2017 update manifest
+}
+
+// ---- in-app update check ---------------------------------------------------------
+// On launch, read a small public manifest (updates.json) and, if it names a build
+// newer than this one, offer a one-tap link to the latest IPA. iOS cannot replace
+// the app's own signed code, so the install still goes through ESign; this only
+// tells the player an update exists and where to get it.
+- (void)checkForUpdateOnce
+{
+    static BOOL done = NO;
+    if (done) return;
+    done = YES;
+    [self checkForUpdate:NO];   // automatic launch check: silent unless an update exists
+}
+
+// Tapped the launcher's "⟳ อัพเดท" button.
+- (void)checkForUpdateTapped
+{
+    [self checkForUpdate:YES];  // manual check: always report the result to the player
+}
+
+// Show / hide a centered "checking for update" notice over the current screen.
+- (void)showUpdateCheckingNotice:(BOOL)show
+{
+    if (show) {
+        if (_updateCheckOverlay) return;
+        UIView* host = self.view;
+        UIView* box = [[UIView alloc] initWithFrame:CGRectZero];
+        box.backgroundColor = [UIColor colorWithRed:0.015 green:0.035 blue:0.075 alpha:0.94];
+        box.layer.cornerRadius = 16;
+        box.layer.borderWidth = 1.2;
+        box.layer.borderColor = [UIColor colorWithRed:0.10 green:0.55 blue:0.95 alpha:0.85].CGColor;
+        box.alpha = 0.0;
+
+        UIActivityIndicatorView* spin = [[UIActivityIndicatorView alloc]
+            initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+        spin.color = UIColor.whiteColor;
+        [spin startAnimating];
+
+        UILabel* label = [UILabel new];
+        label.text = @"กำลังตรวจสอบอัพเดทล่าสุด…";
+        label.textColor = UIColor.whiteColor;
+        label.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+
+        UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:@[spin, label]];
+        stack.axis = UILayoutConstraintAxisHorizontal;
+        stack.alignment = UIStackViewAlignmentCenter;
+        stack.spacing = 12;
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [box addSubview:stack];
+        box.translatesAutoresizingMaskIntoConstraints = NO;
+        [host addSubview:box];
+        [NSLayoutConstraint activateConstraints:@[
+            [box.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
+            [box.centerYAnchor constraintEqualToAnchor:host.centerYAnchor],
+            [stack.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:22],
+            [stack.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-22],
+            [stack.topAnchor constraintEqualToAnchor:box.topAnchor constant:16],
+            [stack.bottomAnchor constraintEqualToAnchor:box.bottomAnchor constant:-16],
+        ]];
+        _updateCheckOverlay = box;
+        [UIView animateWithDuration:0.2 animations:^{ box.alpha = 1.0; }];
+    } else {
+        UIView* box = _updateCheckOverlay;
+        _updateCheckOverlay = nil;
+        if (!box) return;
+        [UIView animateWithDuration:0.2 animations:^{ box.alpha = 0.0; }
+                         completion:^(BOOL f){ [box removeFromSuperview]; }];
+    }
+}
+
+- (void)checkForUpdate:(BOOL)manual
+{
+    if (_updateChecking) return;
+    _updateChecking = true;
+    [self showUpdateCheckingNotice:YES];
+    NSURL* manifest = [NSURL URLWithString:
+        @"https://raw.githubusercontent.com/jamesmith97/pes17-th-releases/main/updates.json"];
+    if (!manifest) {
+        _updateChecking = false;
+        [self showUpdateCheckingNotice:NO];
+        if (manual) [self showUpdateResultMessage:@"ตรวจสอบอัพเดทไม่สำเร็จ ลองใหม่อีกครั้ง"];
+        return;
+    }
+    NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    cfg.timeoutIntervalForRequest = 12.0;
+    NSURLSession* session = [NSURLSession sessionWithConfiguration:cfg];
+    __weak PESViewController* weakSelf = self;
+    NSURLSessionDataTask* task = [session dataTaskWithURL:manifest
+        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+            // Parse off the network thread, then act on the main thread.
+            NSInteger latest = 0;
+            NSString* ver = @"", *notes = @"", *url = @"";
+            BOOL ok = NO;
+            if (data && !error) {
+                id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                if ([obj isKindOfClass:NSDictionary.class]) {
+                    NSDictionary* m = (NSDictionary*)obj;
+                    latest = [m[@"latest_build"] integerValue];
+                    ver = [m[@"version"] isKindOfClass:NSString.class] ? m[@"version"] : @"";
+                    notes = [m[@"notes"] isKindOfClass:NSString.class] ? m[@"notes"] : @"";
+                    url = [m[@"url"] isKindOfClass:NSString.class] ? m[@"url"] : @"";
+                    ok = (latest > 0);
+                }
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                PESViewController* s = weakSelf;
+                if (!s) return;
+                s->_updateChecking = false;
+                [s showUpdateCheckingNotice:NO];
+                if (!ok) {
+                    if (manual) [s showUpdateResultMessage:@"ตรวจสอบอัพเดทไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่"];
+                    return;
+                }
+                const NSInteger current = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] integerValue];
+                if (latest <= current) {
+                    if (manual) [s showUpdateResultMessage:@"คุณใช้เวอร์ชันล่าสุดแล้ว ✓"];
+                    return;
+                }
+                if (!manual) {
+                    NSString* skip = [NSUserDefaults.standardUserDefaults stringForKey:@"update_skip_build"];
+                    if (skip && skip.integerValue == latest) return;  // honoured only for the silent launch check
+                }
+                [s showUpdateAlertForBuild:latest version:ver notes:notes url:url];
+            });
+        }];
+    [task resume];
+}
+
+// A small informational alert for the manual check (up to date / failed).
+- (void)showUpdateResultMessage:(NSString*)message
+{
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"ตรวจสอบอัพเดท"
+                                                              message:message
+                                                       preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleDefault handler:nil]];
+    UIViewController* top = self;
+    while (top.presentedViewController) top = top.presentedViewController;
+    [top presentViewController:a animated:YES completion:nil];
+}
+
+- (void)showUpdateAlertForBuild:(NSInteger)build version:(NSString*)version notes:(NSString*)notes url:(NSString*)url
+{
+    NSString* head = version.length ? [NSString stringWithFormat:@"เวอร์ชัน %@ (build %ld)", version, (long)build]
+                                    : [NSString stringWithFormat:@"build %ld", (long)build];
+    NSString* message = notes.length ? [NSString stringWithFormat:@"%@\n\n%@", head, notes] : head;
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"มีอัพเดทใหม่ 🎉"
+                                                              message:message
+                                                       preferredStyle:UIAlertControllerStyleAlert];
+    NSURL* link = url.length ? [NSURL URLWithString:url] : nil;
+    if (link) {
+        [a addAction:[UIAlertAction actionWithTitle:@"ดาวน์โหลด" style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction* _) {
+                [UIApplication.sharedApplication openURL:link options:@{} completionHandler:nil];
+            }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"ข้ามเวอร์ชันนี้" style:UIAlertActionStyleDestructive
+        handler:^(UIAlertAction* _) {
+            [NSUserDefaults.standardUserDefaults setObject:[NSString stringWithFormat:@"%ld", (long)build]
+                                                    forKey:@"update_skip_build"];
+        }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"ภายหลัง" style:UIAlertActionStyleCancel handler:nil]];
+
+    UIViewController* top = self;
+    while (top.presentedViewController) top = top.presentedViewController;
+    [top presentViewController:a animated:YES completion:nil];
 }
 
 - (void)chooseGameImage
@@ -2779,6 +4137,13 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
             _status.text = why ?: @"ไฟล์กุญแจไม่ถูกต้อง";
         }
         _status.hidden = NO;
+        return;
+    }
+    if (_pickingSaves)
+    {
+        _pickingSaves = false;
+        // The picker is still dismissing; present the progress alert after it.
+        dispatch_async(dispatch_get_main_queue(), ^{ [self installPickedSaves:urls]; });
         return;
     }
     if (_pickingMods)
@@ -2858,6 +4223,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     // Reset the MOD-picker mode on cancellation. Otherwise the next ISO
     // selection is incorrectly routed through the MOD import branch.
     _pickingKey = false;
+    _pickingSaves = false;
     if (_pickingMods) {
         _pickingMods = false;
         _status.text = @"ยกเลิกการเลือกไฟล์ MOD แล้ว";
@@ -2871,6 +4237,18 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     // Do not auto-install an older image or replace launcher state while a
     // multi-gigabyte document-picker import is still copying in the background.
     if (g_importingDisc.load()) return;
+    // Hold game start while patch archives are being unpacked (tick() refreshes
+    // the notice and calls here again once g_repairingPatches clears).
+    if (g_repairingPatches.load())
+    {
+        _launcher.hidden = NO;
+        _touch.hidden = YES;
+        std::lock_guard lock(g_repairLock);
+        _status.hidden = NO;
+        _status.text = [NSString stringWithUTF8String:g_repairText.c_str()];
+        [_downloadPanel bringSubviewToFront:_status];
+        return;
+    }
     if (IsGameInstalled())
     {
         if (!_playRequested)
@@ -2900,6 +4278,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
         _waitForFiles = nil;
         _status.text = ios::l10n::Tr(ios::l10n::msg::kLoading);
         _status.hidden = NO;
+        [self stopLauncherMusic];
         if (!g_started.exchange(true))
         {
             _statusGone = false;
@@ -3006,7 +4385,38 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 - (void)tick
 {
     [self pollControllers];
+    // While patch archives unpack on the background thread, keep the notice fresh
+    // on the launcher; the moment it finishes, pick up where startup left off
+    // (show PLAY, or start the game if the player already tapped PLAY).
+    {
+        const bool repairing = g_repairingPatches.load();
+        if (repairing)
+        {
+            std::lock_guard lock(g_repairLock);
+            _launcher.hidden = NO;
+            _status.hidden = NO;
+            _status.text = [NSString stringWithUTF8String:g_repairText.c_str()];
+            [_downloadPanel bringSubviewToFront:_status];
+            _wasRepairing = true;
+            return;
+        }
+        if (_wasRepairing)
+        {
+            _wasRepairing = false;
+            [self startWhenFilesAreThere];
+        }
+    }
     if (_thermalHUD) _thermalHUD.hidden = !(g_started.load() && [NSUserDefaults.standardUserDefaults boolForKey:@"show_fps"]);
+    // The floating ball rides along during a running match and sits on top.
+    if (_ball) {
+        const BOOL showBall = g_started.load() && _playRequested && _statusGone;
+        if (_ball.hidden != !showBall) _ball.hidden = !showBall;
+        // Only reorder the view on the hidden->shown change, not every frame:
+        // a per-frame bringSubviewToFront dirties the layer tree 60x/s and makes
+        // dragging the ball stutter.
+        if (showBall && !_ballShown) [_game bringSubviewToFront:_ball];
+        _ballShown = showBall;
+    }
     if (_thermalHUD && g_started.load() && CACurrentMediaTime() - _fpsShown > 0.5)
     {
         _fpsShown = CACurrentMediaTime();
@@ -3090,8 +4500,9 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     }
     // The on-screen controls give way to a real pad.
     // Keep them hidden on the launcher and until the first real game frame is presented.
-    // A connected hardware controller still hides the touch controls.
-    const BOOL hide = (!padIsPlayer2 && user > 0) || !_playRequested || !g_started.load() || !_statusGone;
+    // A connected hardware controller still hides the touch controls — except
+    // while the game is on a TV, where the phone itself is the gamepad.
+    const BOOL hide = (!padIsPlayer2 && user > 0 && !_onTV) || !_playRequested || !g_started.load() || !_statusGone;
     if (_touch.hidden != hide) _touch.hidden = hide;
 }
 @end
@@ -3122,6 +4533,22 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     MakeFolder(g_downloadsFolder);
     MakeFolder(g_modsFolder);
     MakeFolder(g_logsFolder);
+    // The skip list shipped in the app (mod-pack entries that hang a match,
+    // cpk_watch.cpp) goes into Mods/skip.txt when there is none: one the player
+    // put there or edited is never replaced.
+    if (NSString* bundled = [NSBundle.mainBundle pathForResource:@"skip" ofType:@"txt"]) {
+        NSString* dest = [NSString stringWithUTF8String:(g_modsFolder + "/skip.txt").c_str()];
+        NSFileManager* sfm = NSFileManager.defaultManager;
+        if (![sfm fileExistsAtPath:dest]) {
+            NSError* skipError = nil;
+            if ([sfm copyItemAtPath:bundled toPath:dest error:&skipError]) LOGI("ios: installed Mods/skip.txt from the app");
+            else LOGW("ios: could not install Mods/skip.txt: %s", skipError.localizedDescription.UTF8String);
+        }
+    }
+    // The game reads the mod overlay from PES17_MOD_DIR (files.cpp ModDir); without
+    // this it fell back to Game/mods while every import wrote to PES2017/Mods, so no
+    // patch ever applied. Point the overlay at the folder the imports fill.
+    setenv("PES17_MOD_DIR", g_modsFolder.c_str(), 1);
     // Migrate the previous lowercase Game directory without overwriting data.
     NSFileManager* fm = NSFileManager.defaultManager;
     BOOL isDirectory = NO;
@@ -3145,18 +4572,84 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     install::SetGameFolder(g_gameFolder);
     ios::remote::Install();
 
-    // Patches dropped into Documents/patches since the last start: content
-    // packages (an edit save) become saves, anything else goes to game/mods
-    // in place of the disc's file (runtime/install/patches.h).
+    // Patches the player drops into PES2017/Inbox: a content package (an edit
+    // save) becomes a save, anything else (a .cpk, DpFileList.bin, a folder) goes
+    // into PES2017/Mods, which the game now reads (PES17_MOD_DIR set above).
+    // Older builds advertised Mods/Inbox and scanned Documents/patches, so sweep
+    // those too -- so a patch already dropped there is not stranded.
     {
-        install::PatchFolders folders{ paths.external + "/patches", g_modsFolder,
-                                       paths.external + "/saves" };
-        MakeFolder(paths.external + "/saves");
-        MakeFolder(g_gameFolder + "/mods");
-        WriteInboxReadme(g_modsFolder + "/Inbox");
+        const std::string inbox = paths.external + "/Inbox";
+        const std::string saves = paths.external + "/saves";
+        MakeFolder(saves);
+        MakeFolder(inbox);
+        WriteInboxReadme(inbox);
         std::string report;
-        const int imported = install::ImportPatches(folders, report);
+        int imported = 0;
+        NSFileManager* ifm = NSFileManager.defaultManager;
+        for (const std::string& from : { inbox, g_modsFolder + "/Inbox", paths.external + "/patches" })
+        {
+            if (![ifm fileExistsAtPath:[NSString stringWithUTF8String:from.c_str()]]) continue;
+            install::PatchFolders folders{ from, g_modsFolder, saves };
+            std::string one;
+            imported += install::ImportPatches(folders, one);  // clears its own report
+            report += one;
+        }
+        // The stale Mods/Inbox (README, imported.txt, done/) would otherwise list
+        // among the mod archives now that the game reads PES2017/Mods -- remove it.
+        [ifm removeItemAtPath:[NSString stringWithUTF8String:(g_modsFolder + "/Inbox").c_str()] error:nil];
         if (imported) LOGI("ios: %d patch item(s) imported:\n%s", imported, report.c_str());
+
+        // Repair installs where patch archives are CON-wrapped: an Xbox patch ships
+        // its .cpk (and DpFileList.bin) inside CON containers, and a folder import
+        // copied those in raw. Unpack any still sitting in the mod tree so the game
+        // reads the files inside them, not the container. This reads a few hundred
+        // MB per archive, so it runs on a background thread; the game start is
+        // gated on g_repairingPatches (tick / startWhenFilesAreThere) until done.
+        g_repairingPatches.store(true);
+        {
+            std::lock_guard lock(g_repairLock);
+            g_repairText = "กำลังเตรียมแพทช์…";
+        }
+        const std::string modsFolder = g_modsFolder;
+        const std::string savesFolder = saves;
+        std::thread([modsFolder, savesFolder] {
+            // Unfinished patch downloads (patch-*.part, full size but partly
+            // empty) left by a killed or failed download: in PatchInbox, and
+            // ones an older build swept into Mods. They are never a patch.
+            {
+                namespace fs = std::filesystem;
+                const fs::path mods(modsFolder);
+                for (const fs::path& dir : { mods.parent_path() / "PatchInbox", mods })
+                {
+                    std::error_code dec;
+                    for (const auto& e : fs::directory_iterator(dir, dec))
+                    {
+                        const std::string n = e.path().filename().string();
+                        if (n.rfind("patch-", 0) == 0 && e.path().extension() == ".part")
+                        {
+                            std::error_code rec;
+                            if (fs::remove(e.path(), rec)) LOGI("patches: removed unfinished download %s", n.c_str());
+                        }
+                    }
+                }
+            }
+            std::string repairReport;
+            auto progress = [](int done, int total, const std::string& name) {
+                std::lock_guard lock(g_repairLock);
+                if (total <= 0) { g_repairText = "กำลังเตรียมแพทช์…"; return; }
+                char buf[192];
+                std::snprintf(buf, sizeof buf, "กำลังแกะแพทช์ %d/%d%s%s", done + (done < total ? 1 : 0), total,
+                              name.empty() ? "" : " · ", name.c_str());
+                g_repairText = buf;
+            };
+            const int repaired = install::RepairModPackages(modsFolder, savesFolder, repairReport, progress);
+            if (repaired) LOGI("ios: repaired %d stray content package(s):\n%s", repaired, repairReport.c_str());
+            // Several mods may each ship a DpFileList.bin (the extra data packs
+            // to load); only one would be read, so join them before the game starts.
+            std::string mergeReport;
+            install::MergeDpFileLists(modsFolder, mergeReport);
+            g_repairingPatches.store(false);
+        }).detach();
     }
     // Retain the download coordinator from process launch so background-session
     // restoration can be wired here without tying its lifetime to a view controller.
@@ -3192,9 +4685,14 @@ handleEventsForBackgroundURLSession:(NSString *)identifier
     configurationForConnectingSceneSession:(UISceneSession*)session
                                    options:(UISceneConnectionOptions*)options
 {
-    UISceneConfiguration* config = [[UISceneConfiguration alloc] initWithName:@"Default"
+    // A TV plugged in over HDMI (or AirPlay) connects as an external-display
+    // scene: give it its own delegate that shows only the game on the TV.
+    BOOL external = [session.role isEqualToString:UIWindowSceneSessionRoleExternalDisplayNonInteractive];
+    if (@available(iOS 16.0, *)) {} else
+        external = external || [session.role isEqualToString:@"UIWindowSceneSessionRoleExternalDisplay"];
+    UISceneConfiguration* config = [[UISceneConfiguration alloc] initWithName:(external ? @"External" : @"Default")
                                                                   sessionRole:session.role];
-    config.delegateClass = NSClassFromString(@"PESSceneDelegate");
+    config.delegateClass = NSClassFromString(external ? @"PESExternalSceneDelegate" : @"PESSceneDelegate");
     return config;
 }
 
@@ -3276,6 +4774,40 @@ handleEventsForBackgroundURLSession:(NSString *)identifier
 - (void)sceneWillResignActive:(UIScene*)scene { [self.app applicationWillResignActive:UIApplication.sharedApplication]; }
 - (void)sceneDidEnterBackground:(UIScene*)scene { [self.app applicationDidEnterBackground:UIApplication.sharedApplication]; }
 - (void)sceneDidBecomeActive:(UIScene*)scene { [self.app applicationDidBecomeActive:UIApplication.sharedApplication]; }
+@end
+
+// The TV's scene. It puts the game on the external screen and tells the phone's
+// view controller to switch to "playing on TV" (keep the touch controls, show a
+// note where the game was). Unplugging restores the phone.
+NSString* const kPESExternalDisplayChanged = @"PESExternalDisplayChanged";
+
+@interface PESExternalSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property (nonatomic, strong) UIWindow* window;
+@end
+
+@implementation PESExternalSceneDelegate
+- (void)scene:(UIScene*)scene willConnectToSession:(UISceneSession*)session
+      options:(UISceneConnectionOptions*)options
+{
+    if (![scene isKindOfClass:UIWindowScene.class]) return;
+    UIWindowScene* windowScene = (UIWindowScene*)scene;
+    self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
+    self.window.rootViewController = [PESExternalViewController new];
+    self.window.hidden = NO;
+    LOGI("ios: external display connected (%g x %g)",
+         windowScene.screen.bounds.size.width, windowScene.screen.bounds.size.height);
+    [NSNotificationCenter.defaultCenter postNotificationName:kPESExternalDisplayChanged
+                                                      object:@YES];
+}
+
+- (void)sceneDidDisconnect:(UIScene*)scene
+{
+    self.window = nil;
+    ios::detail::ClearExternalLayer();
+    LOGI("ios: external display disconnected");
+    [NSNotificationCenter.defaultCenter postNotificationName:kPESExternalDisplayChanged
+                                                      object:@NO];
+}
 @end
 
 int main(int argc, char* argv[])

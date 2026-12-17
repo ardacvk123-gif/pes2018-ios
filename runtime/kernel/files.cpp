@@ -17,6 +17,7 @@
 #include "../log.h"
 #include "../crash.h"
 #include "../stream_trace.h"
+#include "../cpk_watch.h"
 
 #include <algorithm>
 #include <cctype>
@@ -240,7 +241,21 @@ namespace
         }
         if (!writable)
         {
-            if (fs::is_directory(ModDir(), ec) && ResolveInsensitive(ModDir(), relative, resolved)) return true;
+            if (fs::is_directory(ModDir(), ec))
+            {
+                // A mod file straight in the mod folder wins first.
+                if (ResolveInsensitive(ModDir(), relative, resolved)) return true;
+                // Then look one level down, so the player can keep mods in named
+                // folders they choose (e.g. Mods/มอดเสื้อผ้า/dt13_x36.cpk). The game
+                // still asks for the file by its disc name; whichever folder holds a
+                // match wins (so do not put the same file name in two folders).
+                for (auto& e : fs::directory_iterator(ModDir(), ec))
+                {
+                    if (!e.is_directory(ec)) continue;
+                    if (e.path().filename().string().front() == '.') continue;
+                    if (ResolveInsensitive(e.path(), relative, resolved)) return true;
+                }
+            }
         }
         return ResolveInsensitive(root, relative, resolved);
     }
@@ -559,6 +574,10 @@ PPC_FUNC(__imp__NtReadFile)
         }
         if (position == 0 && Lower(file->path.filename().string()) == "dpfilelist.bin")
             CloseListGaps(bounce.data(), got);
+        // Names the entry a mod CPK read lands in, and hides skipped entries
+        // from its TOC (cpk_watch.h); outside kernel/ so changing it stays a
+        // warm build.
+        cpk_watch::OnRead(file->path, position, bounce.data(), got);
         std::memcpy(guest::Base() + buffer, bounce.data(), got);
         stream_trace::Read(file->path.filename().string().c_str(), length, uint32_t(got),
                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - readFrom).count(),

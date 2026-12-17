@@ -4,6 +4,7 @@
 #include "../log.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -12,6 +13,9 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+
+#include <fcntl.h>
+#include <unistd.h>
 
 // The installer reads each file front to back in 8 MB pieces, so the reader
 // fetches 16 MB blocks and keeps the next seven coming while one is used:
@@ -57,6 +61,9 @@ namespace
         [request setValue:[NSString stringWithFormat:@"bytes=%llu-%llu", from, to] forHTTPHeaderField:@"Range"];
         // A compressed answer would not be the bytes asked for.
         [request setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
+        // The one-byte probe should answer fast; a host that sits on it is
+        // better left for the single-stream path than waited on for a minute.
+        if (from == 0 && to == 0) request.timeoutInterval = 20;
         return request;
     }
 
@@ -71,7 +78,8 @@ namespace
 
     // One range, synchronously, with its status checked. False with `why`.
     bool Fetch(NSURL* url, NSDictionary<NSString*, NSString*>* headers, uint64_t from, uint64_t to,
-               std::vector<uint8_t>& out, uint64_t* total, std::string& why)
+               std::vector<uint8_t>& out, uint64_t* total, std::string& why,
+               void (^onTask)(NSURLSessionDataTask* task, bool running) = nil)
     {
         __block NSData* body = nil;
         __block NSHTTPURLResponse* response = nil;
@@ -84,8 +92,10 @@ namespace
                 failure = error;
                 dispatch_semaphore_signal(done);
             }];
+        if (onTask) onTask(task, true);
         [task resume];
         dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+        if (onTask) onTask(task, false);
         if (failure) { why = failure.localizedDescription.UTF8String ?: "network error"; return false; }
         if (!response) { why = "no HTTP answer"; return false; }
         if (response.statusCode != 206)
@@ -289,4 +299,144 @@ std::string ios::remote::Register(NSURL* url, NSDictionary<NSString*, NSString*>
 void ios::remote::Install()
 {
     install::SetRemoteOpener(&Open);
+}
+
+bool ios::remote::DownloadToFile(NSURL* url, NSDictionary<NSString*, NSString*>* headers,
+                                 NSString* destPath, std::atomic<bool>* cancel,
+                                 void (^progress)(uint64_t received, uint64_t total),
+                                 std::string& why)
+{
+    // Only https, and only a server that answers range requests with a total
+    // size (Probe does a bytes=0-0 fetch). When either is not true, return
+    // false so the caller falls back to a plain single-stream download.
+    if (![url.scheme.lowercaseString isEqualToString:@"https"]) { why = "not https"; return false; }
+    uint64_t size = 0;
+    if (!Probe(url, headers, size, why)) { LOGI("patch-download: probe failed: %s", why.c_str()); return false; }
+    if (size == 0) { why = "empty file"; return false; }
+    LOGI("patch-download: %s, %.1f MB, ranges ok", url.host.UTF8String ?: "?", double(size) / 1048576.0);
+    if (progress) progress(0, size);
+
+    const char* path = destPath.fileSystemRepresentation;
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { why = "cannot create the download file"; return false; }
+    if (ftruncate(fd, off_t(size)) != 0) { close(fd); unlink(path); why = "cannot reserve space"; return false; }
+
+    // 4 MB pieces (not the installer's 16 MB): the screen only moves when bytes
+    // are counted, and a slow host took minutes to finish a first 16 MB piece.
+    constexpr uint64_t kPiece = 4ull << 20;
+    const uint64_t blocks = (size + kPiece - 1) / kPiece;
+    std::atomic<uint64_t> next{ 0 };
+    std::atomic<uint64_t> received{ 0 };
+    std::atomic<bool> failed{ false };
+    std::string failWhy;
+    std::mutex failLock;
+    // Blocks cannot capture a std::atomic/std::mutex by value, so capture
+    // pointers; these locals outlive the workers (we wait on the group below).
+    std::atomic<uint64_t>* nextP = &next;
+    std::atomic<uint64_t>* recvP = &received;
+    std::atomic<bool>* failedP = &failed;
+    std::string* whyP = &failWhy;
+    std::mutex* lockP = &failLock;
+    // The requests in flight, so the loop below can count their bytes as they
+    // arrive (live progress) and cancel them at once on cancel or a stall.
+    NSMutableSet<NSURLSessionDataTask*>* live = [NSMutableSet set];
+    void (^track)(NSURLSessionDataTask*, bool) = ^(NSURLSessionDataTask* task, bool running) {
+        @synchronized(live) { if (running) [live addObject:task]; else [live removeObject:task]; }
+    };
+
+    // Eight connections: a free file host throttles hard per connection, so
+    // parallel ranges are what saturates the link (same reason as the installer).
+    // Four on other hosts: Pixeldrain answered 403 once a fifth range was open.
+    // GitHub release assets (the patch store's own files) take all eight.
+    NSString* host = url.host.lowercaseString ?: @"";
+    const int kWorkers = ([host isEqualToString:@"github.com"] || [host hasSuffix:@".githubusercontent.com"]) ? 8 : 4;
+    dispatch_group_t group = dispatch_group_create();
+    dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
+    for (int w = 0; w < kWorkers; w++)
+    {
+        dispatch_group_async(group, q, ^{
+            for (;;)
+            {
+                if (failedP->load() || (cancel && cancel->load())) return;
+                const uint64_t idx = nextP->fetch_add(1);
+                if (idx >= blocks) return;
+                const uint64_t from = idx * kPiece;
+                const uint64_t to = std::min(size, from + kPiece) - 1;
+                std::vector<uint8_t> buf;
+                std::string w2;
+                bool ok = false;
+                for (int attempt = 0; attempt < kAttempts && !ok; attempt++)
+                {
+                    if (failedP->load() || (cancel && cancel->load())) return;
+                    @autoreleasepool { ok = Fetch(url, headers, from, to, buf, nullptr, w2, track); }
+                    // Refused (403/429): retrying only gets refused again; stop so
+                    // the caller switches to one stream at once.
+                    if (!ok && (w2.rfind("HTTP 403", 0) == 0 || w2.rfind("HTTP 429", 0) == 0))
+                    {
+                        LOGW("patch-download: piece %llu refused: %s", (unsigned long long)idx, w2.c_str());
+                        { std::lock_guard<std::mutex> g(*lockP); *whyP = w2; }
+                        failedP->store(true);
+                        return;
+                    }
+                    if (!ok)
+                    {
+                        LOGW("patch-download: piece %llu attempt %d: %s", (unsigned long long)idx, attempt + 1, w2.c_str());
+                        [NSThread sleepForTimeInterval:0.5 * (attempt + 1)];
+                    }
+                }
+                if (!ok)
+                {
+                    { std::lock_guard<std::mutex> g(*lockP); *whyP = w2; }
+                    failedP->store(true);
+                    return;
+                }
+                if (pwrite(fd, buf.data(), buf.size(), off_t(from)) != ssize_t(buf.size()))
+                {
+                    { std::lock_guard<std::mutex> g(*lockP); *whyP = "could not write the download"; }
+                    failedP->store(true);
+                    return;
+                }
+                recvP->fetch_add(buf.size());
+            }
+        });
+    }
+
+    // Watch: every half second report finished pieces plus the bytes already in
+    // on the pieces still coming; cancel everything on cancel, and give up
+    // (so the caller falls back to one stream) if nothing arrives for 30 s.
+    auto cancelLive = [&] {
+        @synchronized(live) { for (NSURLSessionDataTask* t in live) [t cancel]; }
+    };
+    uint64_t shown = 0, lastSeen = 0;
+    auto lastMove = std::chrono::steady_clock::now();
+    while (dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC)) != 0)
+    {
+        if (cancel && cancel->load()) { cancelLive(); continue; }
+        if (failed.load()) { cancelLive(); continue; }
+        uint64_t inFlight = 0;
+        @synchronized(live) { for (NSURLSessionDataTask* t in live) inFlight += uint64_t(std::max<int64_t>(0, t.countOfBytesReceived)); }
+        const uint64_t now = std::min(size, received.load() + inFlight);
+        if (now > shown) { shown = now; if (progress) progress(shown, size); }
+        if (now != lastSeen) { lastSeen = now; lastMove = std::chrono::steady_clock::now(); }
+        else if (std::chrono::steady_clock::now() - lastMove > std::chrono::seconds(30))
+        {
+            { std::lock_guard<std::mutex> g(failLock); if (failWhy.empty()) failWhy = "no data for 30 s"; }
+            failed.store(true);
+            cancelLive();
+        }
+    }
+    close(fd);
+    if (progress && !failed.load() && !(cancel && cancel->load())) progress(size, size);
+
+    if (cancel && cancel->load()) { unlink(path); why = "cancelled"; return false; }
+    if (failed.load())
+    {
+        unlink(path);
+        std::lock_guard<std::mutex> g(failLock);
+        why = failWhy;
+        LOGW("patch-download: gave up: %s", why.c_str());
+        return false;
+    }
+    LOGI("patch-download: done, %.1f MB", double(size) / 1048576.0);
+    return true;
 }

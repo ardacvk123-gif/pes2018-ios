@@ -30,6 +30,11 @@
 #include "../../android/android.h"
 #endif
 
+// DLC/data-pack loader thread-pool contexts captured in pes_hooks.cpp
+// (832A4678). Declared with C linkage at global scope so this file's
+// vk::renderer namespace resolves to the same symbol the hook defines.
+extern "C" std::atomic<uint32_t> g_dlcCtx[8];
+
 #ifdef PES17_HAVE_VULKAN
 
 namespace vk::renderer::detail
@@ -886,6 +891,23 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                 swaps++; worst = std::max(worst, ms);
                 dMin = std::min(dMin, g_frameDraw); dMax = std::max(dMax, g_frameDraw);
                 same = (g_frameDraw == lastDraws) ? same + 1 : 0; lastDraws = g_frameDraw;
+                // Auto-capture a loading-screen hang. The title's loader can
+                // deadlock on a very large multi-archive patch (30+ .cpk): the
+                // scene freezes (the same draw count every frame) before the
+                // intro. When it has been frozen a long stretch, dump once where
+                // every thread is and -- via the yield stacks -- which guest
+                // function the main thread is spinning in, so the wait is found.
+                {
+                    static bool autoCaptured = false;
+                    if (!autoCaptured && same > 900)
+                    {
+                        autoCaptured = true;
+                        LOGW("auto-capture: scene frozen for %u frames (possible loader hang); dumping threads", same);
+                        kernel::DumpYieldStacks(1);
+                        crash::DumpAllThreads("auto loading-stall capture");
+                        g_captureBurst = 8;
+                    }
+                }
                 if (now - windowStart >= std::chrono::seconds(1))
                 {
                     // Frames framegen made between the title's own this second: the
@@ -896,6 +918,37 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                     madeBefore = madeNow;
                     LOGW("tele: fps %u worst %u draws %u-%u same %u swap %u made %u", swaps, worst, dMin, dMax, same,
                          count, made);
+                    // While the scene is frozen (a possible loader hang), sample the
+                    // data-pack loader's completion word at the fixed global 0x84013920
+                    // and its neighbours once a second, so we can see whether the count
+                    // is stuck (a true deadlock) or crawling (pathologically slow), and
+                    // what target it is waiting to reach.
+                    if (same > 200)
+                    {
+                        static uint32_t shots = 0;
+                        if (shots++ < 40)
+                        {
+                            const uint8_t* b = guest::Base();
+                            auto w = [&](uint32_t a) {
+                                uint32_t v; std::memcpy(&v, b + a, 4); return __builtin_bswap32(v);
+                            };
+                            LOGW("datapack-poll: [84013910..84013930]= %08X %08X %08X %08X | %08X %08X %08X %08X | %08X",
+                                 w(0x84013910), w(0x84013914), w(0x84013918), w(0x8401391C),
+                                 w(0x84013920), w(0x84013924), w(0x84013928), w(0x8401392C), w(0x84013930));
+                            // The DLC/data-pack loader thread pool's shared state:
+                            // each context captured at 832A4678 start (see pes_hooks).
+                            // Re-dumped each second so a stuck count / empty queue /
+                            // held lock in the loader's job structure is visible.
+                            for (int i = 0; i < 8; i++)
+                            {
+                                const uint32_t c = g_dlcCtx[i].load();
+                                if (!c) continue;
+                                LOGW("dlc-ctx-poll[%d] %08X= %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X",
+                                     i, c, w(c), w(c + 4), w(c + 8), w(c + 12), w(c + 16), w(c + 20),
+                                     w(c + 24), w(c + 28), w(c + 32), w(c + 36), w(c + 40), w(c + 44));
+                            }
+                        }
+                    }
 #if defined(PES17_ANDROID) && defined(PES17_IOS)
                     // The frame rate counter (Settings > Show frame rate) reads this.
                     {

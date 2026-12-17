@@ -50,7 +50,9 @@ target_link_libraries(pes17 PRIVATE
     "-framework CoreAudio" "-framework CoreGraphics" "-framework Security"
     # FFmpeg's decode.c (the XMA decoder's host, third_party/ffmpeg-xenia) calls
     # iconv for subtitle text; Android's libc has it built in, iOS has libiconv.
-    iconv)
+    iconv
+    # zlib (in the SDK): install/patches.cpp uses it to unzip dropped .zip patches.
+    z)
 
 # MoltenVK.framework is copied into the app's Frameworks/ after the build
 # (.github/workflows/ios.yml); dlopen finds it through this.
@@ -78,6 +80,12 @@ if(EXISTS "${PES17_IOS_LAUNCHER_POSTER}")
 else()
     message(FATAL_ERROR "iOS launcher poster is missing: ${PES17_IOS_LAUNCHER_POSTER}")
 endif()
+
+# The default list of mod-pack entries to skip (cpk_watch.cpp), copied into
+# Documents/Mods/skip.txt at launch when the player has none there.
+set(PES17_IOS_SKIP_LIST "${CMAKE_SOURCE_DIR}/runtime/ios/skip.txt")
+set_source_files_properties("${PES17_IOS_SKIP_LIST}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+target_sources(pes17 PRIVATE "${PES17_IOS_SKIP_LIST}")
 
 set_target_properties(pes17 PROPERTIES
     OUTPUT_NAME "PES2018"

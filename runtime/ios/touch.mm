@@ -603,13 +603,6 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     add("B", button(bits::kB), Action::Press, false, true, false, false);
     add("X", button(bits::kX), Action::Press, false, true, false, false);
     add("Y", button(bits::kY), Action::Press, false, true, false, false);
-    for (Control& c : _controls)
-        if (c.inFullPad && !c.inGestures && c.action == Action::Press && !c.dpad)
-        {
-            c.word = Text(self.layer, "", 1.0);
-            c.defWord = Text(self.layer, "", 0.0);
-            c.defWord.foregroundColor = [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:0.9].CGColor;
-        }
     // The shoulders also show for set pieces (changing the taker, the wall).
     add("LB", button(kLB), Action::Press, false, true, false, false, true);
     add("LT", lt, Action::Press, false, true, false, false, true);
@@ -658,6 +651,16 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
     add("▼", button(bits::kDpadDown), Action::Press, false, true, true, false);
     add("◀", button(bits::kDpadLeft), Action::Press, false, true, true, false);
     add("▶", button(bits::kDpadRight), Action::Press, false, true, true, false);
+
+    // Now that every button exists, give the full pad's face and shoulder
+    // buttons (A B X Y, LB LT RB RT) their action words.
+    for (Control& c : _controls)
+        if (c.inFullPad && !c.inGestures && c.action == Action::Press && !c.dpad)
+        {
+            c.word = Text(self.layer, "", 1.0);
+            c.defWord = Text(self.layer, "", 0.0);
+            c.defWord.foregroundColor = [UIColor colorWithRed:0.55 green:0.8 blue:1.0 alpha:0.9].CGColor;
+        }
 
     auto radial = [&](Radial& r, Kind kind, const char* label, const char* defence) {
         r.kind = kind;
@@ -719,10 +722,20 @@ static __weak PESTouchControls* g_controls;   // for +tapStart
 }
 
 // Apply the control settings changed in the launcher's own Settings page.
+- (void)setControlOpacity:(CGFloat)opacity
+{
+    _opacity = std::clamp<CGFloat>(opacity, 0.2, 1.0);
+    self.alpha = _opacity;
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    [d setObject:[NSString stringWithFormat:@"%.3f", double(_opacity)] forKey:@"opacity"];
+}
+
 - (void)reloadSettings
 {
     NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
     [self releaseAll];
+    _opacity = [d objectForKey:@"opacity"] ? std::clamp<CGFloat>([[d stringForKey:@"opacity"] doubleValue], 0.2, 1.0) : 0.8;
+    self.alpha = _opacity;
 
     _fullPad = [d objectForKey:@"full_pad"] ? [d boolForKey:@"full_pad"] : YES;
     _tactics = false;
