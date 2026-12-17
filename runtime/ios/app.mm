@@ -1635,7 +1635,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     BOOL hasSaves = [[fm contentsOfDirectoryAtPath:[docs stringByAppendingPathComponent:@"saves"] error:nil] count] > 0;
     NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
     NSString* res = [d stringForKey:@"resolution"] ?: @"native";
-    NSString* resName = [res isEqualToString:@"sharp"] ? @"Sharp" : [res isEqualToString:@"performance"] ? @"ประหยัด" : @"Native";
+    NSString* resName = [res isEqualToString:@"sharp"] ? @"Sharp 720p+FSR" : [res isEqualToString:@"performance"] ? @"ประหยัด 540p" : @"Native 720p";
     NSString* rate = [d stringForKey:@"framerate"] ?: @"60";
     const BOOL pad = GCController.controllers.count > 0;
     const BOOL hasKey = PESHasValidKey(nil, nil);
@@ -1788,17 +1788,27 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 - (void)showAbout
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    // What's new, newest first. Add a line here with every feature or fix
+    // players can notice, under the version it ships in.
     NSString* message =
-        @"PES2018 Launcher v1.0.0 (Thai)\n"
-         @"Native iOS Port · รายการที่เพิ่ม/ปรับปรุงจากต้นฉบับ\n\n"
-         @"• พอร์ตตัวเกมให้ทำงานบน iOS แบบ Native\n"
-         @"• เพิ่ม Launcher ภาษาไทย และเมนูจัดการไฟล์เกม\n"
-         @"• เพิ่มดาวน์โหลด ISO จาก GoFile, Pixeldrain และ Google Drive\n"
-         @"• เพิ่มตรวจสอบไฟล์ ISO และติดตั้งเกมอัตโนมัติ\n"
-         @"• เพิ่มแสดงสถานะ/ความคืบหน้า พร้อมพัก ทำต่อ และยกเลิกดาวน์โหลด\n"
-         @"• เพิ่มนำเข้า MOD / PATCH และจัดการไฟล์เกม\n"
-         @"• เพิ่มหน้าตั้งค่าเกมและการควบคุมสำหรับ iOS\n"
-         @"• ปรับปรุงการตรวจสอบไฟล์ติดตั้งและการกู้คืนเมื่อเกิดข้อผิดพลาด";
+        @"PES2018 Launcher v1.0.0 (Thai) · Native iOS Port\n\n"
+         @"v1.0.0 · ฟีเจอร์\n"
+         @"• พอร์ต PES 2018 (Xbox 360) ให้รันบน iOS แบบ Native\n"
+         @"• หน้า Launcher ใหม่ ธีมสนามกลางคืน ภาษาไทย\n"
+         @"• ติดตั้งเกมจาก ISO ของคุณเองผ่านแอป Files\n"
+         @"• รองรับ ISO ที่หั่นเป็นส่วน (Game18-1 ถึง Game18-5)\n"
+         @"• ดาวน์โหลด ISO จากลิงก์ของคุณเอง พร้อมพัก ต่อ ยกเลิก\n"
+         @"• วิธีส่งไฟล์ผ่าน AirDrop / Finder\n"
+         @"• ระบบกุญแจ JPCPhone.key (วางโค้ดหรือเลือกไฟล์)\n"
+         @"• กุญแจมีวันหมดอายุได้ ตรวจเวลาจากอินเทอร์เน็ต\n"
+         @"• แผงสถานะเกม: ไฟล์เกม เซฟ ความละเอียด จอย กุญแจ\n"
+         @"• นำเข้า MOD / PATCH และหน้าตั้งค่าสำหรับ iOS\n"
+         @"• ไอคอนและชื่อ PES 2018 ทั้งแอป\n\n"
+         @"v1.0.0 · แก้ไข\n"
+         @"• แก้ภาพกระพริบหลังปิดเมนูตั้งค่า\n"
+         @"• แก้ปุ่มดาวน์โหลดสีแดงที่ซ้อนทับแผงสถานะ\n"
+         @"• แก้ฟังก์ชันเกม 12 ตัวที่หายไประหว่างแข่ง\n"
+         @"• หน้าไฟล์เกมแสดงแค่สรุป และบอกความละเอียดเป็น p";
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"เกี่ยวกับ PES2018"
         message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
@@ -1880,8 +1890,10 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     if ([lower hasSuffix:@".cpk"]) cpk++; if ([lower isEqualToString:@"default.xex"]) hasXex = YES; if ([lower isEqualToString:@"nxeart"]) hasNxeart = YES;
     [rows addObject:[NSString stringWithFormat:@"%@ · %.1f MB", name, double(size) / (1024.0 * 1024.0)]];
     }
-    NSString* detail = [NSString stringWithFormat:@"ตำแหน่ง: PES2018/Game\nสถานะ: %@\ndefault.xex: %@\nCPK: %lu ไฟล์\nnxeart: %@\nขนาดรวม: %.2f GB\n\n%@",
-    (hasXex && cpk > 0 && hasNxeart) ? @"พบไฟล์หลัก" : @"ไฟล์เกมยังไม่ครบ", hasXex ? @"พบ" : @"ไม่พบ", (unsigned long)cpk, hasNxeart ? @"พบ" : @"ไม่พบ", double(total) / (1024.0 * 1024.0 * 1024.0), rows.count ? [rows componentsJoinedByString:@"\n"] : @"ยังไม่มีไฟล์เกมในโฟลเดอร์นี้"];
+    NSString* detail = rows.count == 0 ? @"ยังไม่มีไฟล์เกม · ติดตั้งจาก ISO ได้ที่ปุ่มด้านล่าง" :
+        [NSString stringWithFormat:@"สถานะ: %@\ndefault.xex: %@ · CPK: %lu ไฟล์\nทั้งหมด %lu ไฟล์ · %.2f GB",
+        (hasXex && cpk > 0 && hasNxeart) ? @"✓ ไฟล์เกมครบ" : @"ไฟล์เกมยังไม่ครบ", hasXex ? @"พบ" : @"ไม่พบ", (unsigned long)cpk,
+        (unsigned long)rows.count, double(total) / (1024.0 * 1024.0 * 1024.0)];
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการไฟล์เกม PES 2018" message:detail preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า / ติดตั้ง ISO" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseGameImage]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า MOD / PATCH" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseMods]; }]];
