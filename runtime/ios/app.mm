@@ -3065,18 +3065,19 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     unsigned long long total = 0;
     NSUInteger cpk = 0;
     BOOL hasXex = NO, hasNxeart = NO;
+    NSUInteger fileCount = 0;
     // Scan the game folder for the summary only -- the per-file list is not shown.
     for (NSString* name in names) {
     NSString* full = [root stringByAppendingPathComponent:name]; BOOL directory = NO;
     if (![fm fileExistsAtPath:full isDirectory:&directory] || directory) continue;
     unsigned long long size = [[[fm attributesOfItemAtPath:full error:nil] objectForKey:NSFileSize] unsignedLongLongValue];
-    total += size; NSString* lower = name.lowercaseString;
+    total += size; fileCount++; NSString* lower = name.lowercaseString;
     if ([lower hasSuffix:@".cpk"]) cpk++; if ([lower isEqualToString:@"default.xex"]) hasXex = YES; if ([lower isEqualToString:@"nxeart"]) hasNxeart = YES;
     }
-    NSString* detail = rows.count == 0 ? @"ยังไม่มีไฟล์เกม · ติดตั้งจาก ISO ได้ที่ปุ่มด้านล่าง" :
+    NSString* detail = fileCount == 0 ? @"ยังไม่มีไฟล์เกม · ติดตั้งจาก ISO ได้ที่ปุ่มด้านล่าง" :
         [NSString stringWithFormat:@"สถานะ: %@\ndefault.xex: %@ · CPK: %lu ไฟล์\nทั้งหมด %lu ไฟล์ · %.2f GB",
         (hasXex && cpk > 0 && hasNxeart) ? @"✓ ไฟล์เกมครบ" : @"ไฟล์เกมยังไม่ครบ", hasXex ? @"พบ" : @"ไม่พบ", (unsigned long)cpk,
-        (unsigned long)rows.count, double(total) / (1024.0 * 1024.0 * 1024.0)];
+        (unsigned long)fileCount, double(total) / (1024.0 * 1024.0 * 1024.0)];
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการไฟล์เกม PES 2018" message:detail preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า / ติดตั้ง ISO" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseGameImage]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า MOD / PATCH" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseMods]; }]];
