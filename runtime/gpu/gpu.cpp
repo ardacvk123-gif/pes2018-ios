@@ -307,7 +307,7 @@ void gpu::Initialise()
     const bool presenterStarted = vk::Start();
 #if defined(PES17_ANDROID) && defined(PES17_IOS)
     LOGI("ios: startup stage=presenter-start %s", presenterStarted ? "complete" : "failed");
-    if (!presenterStarted) android::SetStatus("Vulkan presenter failed; inspect Documents/pes17.log");
+    if (!presenterStarted) android::SetStatus("Vulkan presenter failed; inspect Documents/Logs/pes18.log");
 #endif
     // Eagerly, not on the first draw: a renderer that comes up on the first
     // bind reports the whole opening burst as failures.
@@ -325,7 +325,7 @@ void gpu::Initialise()
         LOGI("ios: startup stage=game-renderer-init %s elapsed_ms=%lld",
              rendererReady ? "complete" : "failed", (long long)rendererMs);
         if (!rendererReady)
-            android::SetStatus("Vulkan game renderer initialization failed; inspect Documents/pes17.log");
+            android::SetStatus("Vulkan game renderer initialization failed; inspect Documents/Logs/pes18.log");
         else
             android::SetStatus("Vulkan renderer ready; waiting for the first game frame...");
 #endif

@@ -1297,19 +1297,19 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     _pauseButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_pauseButton setTitle:@"Ⅱ พัก" forState:UIControlStateNormal];
     [_pauseButton addTarget:self action:@selector(pauseGameDownload) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_pauseButton primary:NO];
+    [self styleGlassButton:_pauseButton];
     [_downloadPanel addSubview:_pauseButton];
 
     _resumeButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_resumeButton setTitle:@"▶ ต่อ" forState:UIControlStateNormal];
     [_resumeButton addTarget:self action:@selector(resumeGameDownload) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_resumeButton primary:NO];
+    [self styleGlassButton:_resumeButton];
     [_downloadPanel addSubview:_resumeButton];
 
     _cancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_cancelButton setTitle:@"✕ ยกเลิก" forState:UIControlStateNormal];
     [_cancelButton addTarget:self action:@selector(cancelGameDownload) forControlEvents:UIControlEventTouchUpInside];
-    [self styleLauncherButton:_cancelButton primary:YES];
+    [self styleGlassButton:_cancelButton];
     [_downloadPanel addSubview:_cancelButton];
 
     _downloadControlsButton = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -1605,7 +1605,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
                                                                           : [UIColor colorWithWhite:1 alpha:0.45]}]];
         }
         [text addAttribute:NSParagraphStyleAttributeName value:para range:NSMakeRange(0, text.length)];
-        steps.attributedText = text;
+        if (![steps.attributedText isEqualToAttributedString:text]) steps.attributedText = text;
     }
 
     _chooseISO.frame = CGRectZero;
@@ -1616,6 +1616,13 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 - (void)refreshStatusRows:(UILabel*)label width:(CGFloat)width scale:(CGFloat)scale
 {
     if (!label) return;
+    // Layout runs often (settings, rotation, polls): rebuild the rows at most once a second,
+    // and only replace the text when it changed, so the card does not redraw for nothing.
+    static CFAbsoluteTime last = 0;
+    static CGFloat lastWidth = 0;
+    const CFAbsoluteTime t = CFAbsoluteTimeGetCurrent();
+    if (t - last < 1.0 && width == lastWidth && label.attributedText.length) return;
+    last = t; lastWidth = width;
     NSFileManager* fm = NSFileManager.defaultManager;
     NSString* root = [NSString stringWithUTF8String:g_gameFolder.c_str()];
     NSUInteger cpk = 0; BOOL hasXex = NO;
@@ -1658,7 +1665,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
             attributes:@{NSFontAttributeName: bold, NSForegroundColorAttributeName: row[2]}]];
     }
     [text addAttribute:NSParagraphStyleAttributeName value:para range:NSMakeRange(0, text.length)];
-    label.attributedText = text;
+    if (![label.attributedText isEqualToAttributedString:text]) label.attributedText = text;
 }
 
 - (void)downloadOwnLink
@@ -2825,7 +2832,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
             _downloadMainButton.hidden = YES;
             _downloadBackupButton.hidden = YES;
             _downloadURLButton.hidden = YES;
-            _playButton.hidden = NO; [self.view setNeedsLayout];
+            if (_playButton.hidden) { _playButton.hidden = NO; [self.view setNeedsLayout]; }
             [_waitForFiles invalidate]; _waitForFiles = nil;
             _status.text = @"🟢 ไฟล์เกมพร้อมแล้ว · กด PLAY GAME เพื่อเริ่ม";
             _status.textColor = [UIColor colorWithRed:0.35 green:1.0 blue:0.48 alpha:1.0];
@@ -2929,10 +2936,13 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     _launcher.hidden = NO;
     _touch.hidden = YES;
     _chooseISO.hidden = YES;
-    _downloadMainButton.hidden = NO;
-    _downloadBackupButton.hidden = NO;
-    _downloadURLButton.hidden = NO;
-    _playButton.hidden = YES; [self.view setNeedsLayout];
+    // PES 2018 has no download links: these stay hidden (the install page is in the panel).
+    _downloadMainButton.hidden = YES;
+    _downloadBackupButton.hidden = YES;
+    _downloadURLButton.hidden = YES;
+    // This runs on every poll while no game is found: relayout only when PLAY changes,
+    // or the launcher is redrawn twice a second and flickers.
+    if (!_playButton.hidden) { _playButton.hidden = YES; [self.view setNeedsLayout]; }
     _status.text = @"🔴 ตรวจไม่พบไฟล์เกม · เลือกดาวน์โหลดหรือนำเข้า ISO";
     _status.textColor = UIColor.whiteColor;
     _status.hidden = NO;
@@ -3077,7 +3087,7 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
     MakeFolder(g_gameFolder);
     android::SetPaths(paths);
 
-    android::OpenLogFile((g_logsFolder + "/pes17.log").c_str());
+    android::OpenLogFile((g_logsFolder + "/pes18.log").c_str());
     android::CaptureStandardStreams();
     LOGI("ios: documents %s", paths.external.c_str());
 
