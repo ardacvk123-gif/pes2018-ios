@@ -2701,6 +2701,10 @@ static UIColor* PESLime() { return [UIColor colorWithRed:0.776 green:1.0 blue:0.
 - (void)viewDidAppear:(BOOL)animated
 {
     [super viewDidAppear:animated];
+    // This runs again whenever a full-screen page (settings, file picker) is
+    // closed. Fading the launcher in each time made it flash, and a second
+    // display link doubled every tick: do both only the first time.
+    if (_tick) { [self startWhenFilesAreThere]; return; }
     _tick = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
     if (!_launcher.hidden) {
         _launcher.alpha = 0.0; _launcher.transform = CGAffineTransformMakeScale(1.015, 1.015);
