@@ -16,7 +16,7 @@ on:
   # included, stay manual.
   push:
     branches:
-      - claude/project-thread-ruaa7d
+      - main
     paths-ignore:
       - "docs/**"
       - "**/*.md"
@@ -121,12 +121,12 @@ jobs:
 
       - name: The game's executable
         env:
-          GAME_URL: ${{ secrets.GAME_URL || 'https://github.com/jamesmith97/pes2017-build-private/releases/download/game-files/default.xex' }}
+          GAME_URL: ${{ secrets.GAME_URL || 'https://github.com/jamesmith97/pes2017-build-private/releases/download/game-files-2018/default.xex' }}
           GITHUB_RELEASE_TOKEN: ${{ secrets.PES_GAME_RELEASE_TOKEN }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
           GOFILE_ACCOUNT_TOKEN: ${{ secrets.GOFILE_ACCOUNT_TOKEN }}
-          EXPECTED_XEX_SHA256: ${{ secrets.EXPECTED_XEX_SHA256 || '21919c88892d1c83300d3123a880df21e72f75e16bcbd604a4878f4060a8e84a' }}
+          EXPECTED_XEX_SHA256: ${{ secrets.EXPECTED_XEX_SHA256 || '57185a354d728081f88675ffeee081e1e982c6ef7cd6369db3fd9abaf6e7cc72' }}
         timeout-minutes: 45
         run: |
           mkdir -p ../GAME
@@ -139,7 +139,7 @@ jobs:
               *) echo "::error::RELEASE_REPO must be owner/repository, not a full URL"; exit 1 ;;
             esac
 
-            if GH_TOKEN="$RELEASE_TOKEN" gh release download game-files \
+            if GH_TOKEN="$RELEASE_TOKEN" gh release download game-files-2018 \
                 --repo "$RELEASE_REPO" \
                 --pattern default.xex \
                 --dir ../GAME; then
@@ -154,7 +154,7 @@ jobs:
           if [ -z "$kept" ]; then
             if [ -z "$GAME_URL" ]; then
               echo "::error::No cached default.xex and GAME_URL is not configured."
-              echo "Upload your legally obtained default.xex as asset 'default.xex' to the private release tagged 'game-files', or configure a working direct GAME_URL."
+              echo "Upload your legally obtained default.xex as asset 'default.xex' to the private release tagged 'game-files-2018', or configure a working direct GAME_URL."
               exit 1
             fi
             tools/ios/fetch_game.sh "$GITHUB_WORKSPACE/../GAME"
@@ -174,7 +174,7 @@ jobs:
           actual_sha=$(shasum -a 256 ../GAME/default.xex | cut -d' ' -f1)
           expected_sha=$(printf '%s' "$EXPECTED_XEX_SHA256" | tr '[:upper:]' '[:lower:]')
           [ "$actual_sha" = "$expected_sha" ] || {
-            echo "::error::Extracted default.xex SHA-256 does not match the verified PES 2017 executable."
+            echo "::error::Extracted default.xex SHA-256 does not match the verified PES 2018 executable."
             echo "Expected: $expected_sha"
             echo "Actual:   $actual_sha"
             exit 1
@@ -471,10 +471,10 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_REPO: ${{ secrets.RELEASE_REPO }}
         run: |
-          tag="ios-build-${{ github.run_number }}"
+          tag="pes18-build-${{ github.run_number }}"
           gh release create "$tag" "$IPA_NAME" \
             --repo "$RELEASE_REPO" \
-            --title "PES 2017 v$IPA_VERSION" \
+            --title "PES 2018 v$IPA_VERSION" \
             --notes "Built from ${{ github.repository }}@${{ github.sha }} (run ${{ github.run_id }})."
 
           echo "IPA released as $tag with asset $IPA_NAME; retaining local copy for workflow artifact"

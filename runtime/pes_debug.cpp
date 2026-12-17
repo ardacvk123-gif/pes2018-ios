@@ -1,7 +1,7 @@
 // Temporary probes for porting PES 2017: which of the title's named procedures
-// run, and in what order. sub_82F00CE8 takes the procedure's name (an MSVC
+// run, and in what order. sub_82F9CCE8 takes the procedure's name (an MSVC
 // std::string at r5) and, for "ProcExit", sets the flag that ends the main loop
-// (byte [*(0x83F862D4) + 60], read by sub_8259B208).
+// (byte [*(0x83F862D4) + 60], read by sub_825BA1F0).
 #include <ppc_recomp_shared.h>
 #include "title.h"
 #include "guest.h"

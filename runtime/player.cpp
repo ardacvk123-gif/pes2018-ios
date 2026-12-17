@@ -1,7 +1,7 @@
 // Reading where the player stands, and walking them somewhere.
 //
 // The address chain is the one the title's own `viewpos` command walks
-// (sub_821237C0 in the multiplayer), which is the only place in the image that
+// (sub_82129820 in the multiplayer), which is the only place in the image that
 // turns "the local player" into an address without going through the renderer.
 // title.h holds the four numbers; everything here is arithmetic on them.
 #include <ppc_recomp_shared.h>

@@ -21,7 +21,7 @@ namespace
     std::mutex g_accountLock;
     std::map<uint32_t, uint32_t> g_virtualLive, g_physicalLive;
     // Who asked, for the report: the guest return addresses two and three frames
-    // up (the first is the engine's allocator wrapper, sub_832D2010 & co).
+    // up (the first is the engine's allocator wrapper, sub_8339E020 & co).
     struct Caller { uint32_t a = 0, b = 0, c = 0; };
     std::map<uint32_t, Caller> g_callers;
     Caller CallerOf(const PPCContext& ctx)
@@ -49,7 +49,7 @@ namespace
     // Takes `at` out of `live` if this API handed it out. The bank serves both
     // APIs and reuses a freed start first-fit, so a stale free names whatever
     // took that start since -- a heap segment, once: PES freed a 3600 KB physical
-    // block (sub_8386CF60) after the bank had given its start to the process
+    // block (sub_8397C9A8) after the bank had given its start to the process
     // heap, the next physical block landed on the heap's free lists, and the
     // first malloc to walk them looped forever on the Exhibition loading screen.
     // The console's Mm frees only what its own allocator holds; so does this.
@@ -153,7 +153,7 @@ PPC_FUNC(__imp__NtFreeVirtualMemory)
 }
 
 // X_MEMORY_BASIC_INFORMATION for the block holding the address. The CRT's
-// munmap (sub_82595C00) frees a block only when BaseAddress and AllocationBase
+// munmap (sub_825B4EB0) frees a block only when BaseAddress and AllocationBase
 // are the block, State is MEM_COMMIT and RegionSize fits; the old stub answered
 // "the whole heap" for every address, so every large free failed silently and
 // the match load leaked 340 MB of malloc's big chunks out of the bank.

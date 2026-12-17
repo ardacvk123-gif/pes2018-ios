@@ -315,9 +315,9 @@ PPC_FUNC(__imp__KeWaitForMultipleObjects)
     if (ctx.r8.u32 && kernel::DeliverUserApcs(ctx)) { ctx.r3.u64 = X_STATUS_USER_APC; return; }
     if (!objects || !count || count > kMaximumWaitObjects)
     { ctx.r3.u64 = X_STATUS_INVALID_PARAMETER; return; }
-    // XAudio2's engine gate (sub_83A1B710 in PES 2017): which objects, the
+    // XAudio2's engine gate (sub_83B3A610 in PES 2017): which objects, the
     // first few times, while its handshake with the render callback is worked out.
-    if (uint32_t(ctx.lr) == 0x83A1B79C)
+    if (uint32_t(ctx.lr) == 0x83B3A69C)
     {
         static std::atomic<int> told{ 0 };
         if (told++ < 3)
@@ -334,12 +334,12 @@ PPC_FUNC(__imp__KeWaitForMultipleObjects)
     if (pacing::On()) { pacing::Note(pacing::kKernelWait, uint32_t(ctx.lr)); pacing::NoteCallers(ctx.r1.u32); }
     const uint32_t lr = uint32_t(ctx.lr);
     ctx.r3.u64 = Wait(list.objects.data(), count, ctx.r5.u32 == 0, timeout);
-    if (lr == 0x83A1F3F4 || lr == 0x83A1B79C)
+    if (lr == 0x83B3E3E4 || lr == 0x83B3A69C)
     {
         static std::atomic<int> told{ 0 };
         if (told++ < 12)
             LOGI("sync: %s wait returned %u (count %u, all %d)",
-                 lr == 0x83A1F3F4 ? "render callback" : "engine gate", ctx.r3.u32, count, ctx.r5.u32 == 0);
+                 lr == 0x83B3E3E4 ? "render callback" : "engine gate", ctx.r3.u32, count, ctx.r5.u32 == 0);
     }
     if (pacing::On()) pacing::Note(pacing::kKernelWaitEnd);
 }

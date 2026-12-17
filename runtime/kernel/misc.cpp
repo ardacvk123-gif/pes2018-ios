@@ -90,7 +90,7 @@ PPC_FUNC(__imp__KeDelayExecutionThread)
             kernel::ThreadDelays().sleeps++;
             kernel::ThreadDelays().sleptNs += uint64_t(ns);
             {
-                // The job scheduler (routine 83A75E38's thread running sub_83A76448):
+                // The job scheduler (routine 83A75E38's thread running sub_83B953F8):
                 // what it asks to sleep, to compare with the 1065 ms it keeps.
                 static std::atomic<uint32_t> schedulerSleeps{ 0 };
                 const char* who = crash::CurrentThreadName();

@@ -576,7 +576,7 @@ namespace
             return false;
         };
 
-        // If waiting for a known guest code callback (e.g. sub_820C2CB0 @ 0x820C2CB0):
+        // If waiting for a known guest code callback (e.g. sub_820C1FF0 @ 0x820C1FF0):
         // If the location holds heap poison (0x0BADF00D) or is uninitialized, write reference
         // immediately to prevent a 2000 ms GPU pipeline stall and prevent the subsequent
         // PM4_INTERRUPT from indirectly calling poison.

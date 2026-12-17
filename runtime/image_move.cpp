@@ -1,7 +1,7 @@
 // Moving a streamed image's pixels.
 //
 // MW2 keeps its streamed images in a compacting pool. When the pool relocates a
-// block, sub_823A5CB8 allocates the new home, asks sub_823A5780 to move the
+// block, sub_823A5CB8 allocates the new home, asks sub_823C96D8 to move the
 // bytes and then points the image record at the new address. The move is not a
 // memcpy: it is queued and flushed through T_Image_FlushMove, which builds a
 // surface header over the two blocks and has the GPU do the copy -- the 360's
