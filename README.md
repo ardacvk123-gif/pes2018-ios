@@ -2,6 +2,10 @@
 
 # PES 2018 for iPhone
 
+**iOS port by JPCPhone ([jamesmith97](https://github.com/jamesmith97)).** Official builds and patches come only
+from this repository and its releases. If you share or fork this work, keep this credit and the LICENSE
+notices (GPL-3.0 requires both) and publish your source.
+
 **PES 2018 for Xbox 360, recompiled to run natively on iPhone.** It is built on the **PES 2017 Android recompilation**
 ([dzakyraf/pes2017-recomp](https://github.com/dzakyraf/pes2017-recomp)) converted to run on iPhone. All the
 hard work — recompiling the Xbox 360 game to native code, the console runtime, the Vulkan renderer, audio,
