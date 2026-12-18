@@ -687,7 +687,13 @@ namespace vk::renderer::detail
 
     inline bool Timing()
     {
+#ifdef PES17_IOS
+        // iOS: always, for the hitch line in the tele block (renderer_resolve.cpp).
+        // A few clock reads a draw, well under a tenth of a millisecond a frame.
+        if constexpr (!diag::kOn) return true;
+#else
         if constexpr (!diag::kOn) return false;
+#endif
         static const bool on = diag::Flag("PES17_TIME_RENDER");
         return on;
     }

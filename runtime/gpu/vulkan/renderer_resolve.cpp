@@ -17,6 +17,7 @@
 #include "presenter.h"
 #include "framegen.h"
 #include "texture_cache.h"
+#include "texture_store.h"
 #include "texture_formats.h"
 #include "../internal.h"
 #include "../texture.h"
@@ -882,6 +883,32 @@ void vk::renderer::Swap(uint32_t frontBuffer)
             ring[count % 240] = { count, g_frameDraw,
                 uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count()) };
             last = now; count++;
+#ifdef PES17_IOS
+            // A hitch (a frame that took 1.5 frames or more at 30): where the
+            // renderer's time went since the last frame, so the rest -- the
+            // title's own CPU time -- is what is left of the interval.
+            {
+                struct Snap { uint64_t draw, submit, fence, resolve, texture, pipeline; size_t pipelines, shaders;
+                              uint64_t texMiss, texSaved, writeBacks; };
+                const auto ts = vk::texstore::Counts();
+                const Snap cur{ g.drawNanoseconds, g.submitNanoseconds, g.fenceNanoseconds, g.resolveNanoseconds,
+                                g.textureNanoseconds, g.pipelineNanoseconds, g.pipelines.size(), g.shaders.size(),
+                                ts.misses, ts.saved, g.windowWriteBacks };
+                static Snap prev = cur;
+                const uint32_t ms = ring[(count - 1) % 240].ms;
+                auto d = [](uint64_t a, uint64_t b) { return a >= b ? double(a - b) / 1e6 : 0.0; };
+                if (ms >= 45 && count > 60)
+                    LOGW("hitch: %u ms frame; renderer draw %.1f (pipelines %.1f, textures %.1f) submit %.1f gpu wait %.1f"
+                         " resolve %.1f ms; new pipelines %zu shaders %zu, textures converted %llu, write-backs %llu",
+                         ms, d(cur.draw, prev.draw), d(cur.pipeline, prev.pipeline), d(cur.texture, prev.texture),
+                         d(cur.submit, prev.submit), d(cur.fence, prev.fence), d(cur.resolve, prev.resolve),
+                         cur.pipelines >= prev.pipelines ? cur.pipelines - prev.pipelines : 0,
+                         cur.shaders >= prev.shaders ? cur.shaders - prev.shaders : 0,
+                         (unsigned long long)(cur.texMiss - prev.texMiss),
+                         (unsigned long long)(cur.writeBacks >= prev.writeBacks ? cur.writeBacks - prev.writeBacks : 0));
+                prev = cur;
+            }
+#endif
             // Once a second: what tools/live.py watches (frame rate, worst frame, draw counts,
             // and how many frames in a row had the same draw count -- a frozen scene).
             {
