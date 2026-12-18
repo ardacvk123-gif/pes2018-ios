@@ -122,6 +122,27 @@ namespace
     }
 }
 
+namespace
+{
+    // PES 2018 finds data-pack patches (an extra DpFileList.bin and its .cpk
+    // archives) by enumerating content packages and reading DpFileList.bin at
+    // each package's root -- it never asks for GAME:\\DpFileList.bin the way
+    // PES 2017 did. A patch imported into Mods (whose lists the launcher merges
+    // into Mods/DpFileList.bin) is offered as one more package with this name,
+    // mounted on the Mods folder itself.
+    constexpr const char* kModsPackage = "MODSDLC";
+
+    fs::path ModsPackageFolder()
+    {
+        const char* dir = env::Text("PES17_MOD_DIR");
+        if (!dir || !*dir) return {};
+        std::error_code ec;
+        const fs::path mods(dir);
+        if (!fs::is_regular_file(mods / "DpFileList.bin", ec)) return {};
+        return mods;
+    }
+}
+
 const fs::path& kernel::SaveRoot()
 {
     // Beside the runtime, not inside the game root: the game root is the disc.
@@ -206,8 +227,24 @@ PPC_FUNC(__imp__XamContentCreateEx)
          unsigned(*GuestPtr<be32>(contentData + kContentType)), licenseOut, overlapped);
     const uint32_t type = *GuestPtr<be32>(contentData + kContentType);
     const uint32_t device = *GuestPtr<be32>(contentData + kContentDeviceId);
-    const fs::path package = SaveRoot() / file;
     std::error_code ec;
+    if (file == kModsPackage)
+    {
+        // The Mods data packs: read-only to the title, never created or emptied.
+        const fs::path mods = ModsPackageFolder();
+        const uint32_t result = mods.empty() ? X_ERROR_PATH_NOT_FOUND : X_ERROR_SUCCESS;
+        if (!result)
+        {
+            MountDevice(drive, mods);
+            LOGK("content: mounted %s: on the Mods data packs %s", drive.c_str(), mods.string().c_str());
+        }
+        if (auto* d = GuestPtr<be32>(dispositionOut)) *d = 2u;
+        if (auto* l = GuestPtr<be32>(licenseOut)) *l = 0;
+        CompleteOverlapped(overlapped, result);
+        ctx.r3.u64 = result;
+        return;
+    }
+    const fs::path package = SaveRoot() / file;
     const bool existed = fs::is_directory(package, ec);
 
     // "Create always" and "truncate" both mean the package the title gets is a
@@ -336,6 +373,24 @@ std::vector<std::array<uint8_t, 0x134>> kernel::ListContent(uint32_t device, uin
         if (type && recordType != type) continue;
         (void)device;
         items.push_back(record);
+    }
+    // Data packs in Mods, offered as a saved-game package: that is the kind
+    // the title's data-pack scan enumerates (content type 1) before it looks
+    // for DpFileList.bin in each one.
+    if ((type == 0 || type == 1) && !ModsPackageFolder().empty())
+    {
+        std::array<uint8_t, 0x134> record{};
+        *reinterpret_cast<be32*>(record.data() + kContentDeviceId) = kSaveDeviceId;
+        *reinterpret_cast<be32*>(record.data() + kContentType) = 1;
+        const std::string name = kModsPackage;
+        for (size_t i = 0; i < name.size(); i++)
+        {
+            record[8 + 2 * i + 1] = uint8_t(name[i]);
+            record[kContentFileName + i] = uint8_t(name[i]);
+        }
+        items.push_back(record);
+        static bool told = false;
+        if (!told) { told = true; LOGK("content: offering the Mods data packs as package %s", kModsPackage); }
     }
     return items;
 }
