@@ -1103,12 +1103,13 @@ static void PESStyleClose(UIButton* b)
     self.frameTimeLabel.text = safeFPS > 0.0
         ? [NSString stringWithFormat:@"%.1f ms", 1000.0 / safeFPS] : @"— ms";
 
-    mach_task_basic_info_data_t taskInfo = {};
-    mach_msg_type_number_t taskCount = MACH_TASK_BASIC_INFO_COUNT;
-    kern_return_t taskResult = task_info(mach_task_self(), MACH_TASK_BASIC_INFO,
+    // Physical footprint, the figure iOS ends apps by (it counts GPU memory).
+    task_vm_info_data_t taskInfo = {};
+    mach_msg_type_number_t taskCount = TASK_VM_INFO_COUNT;
+    kern_return_t taskResult = task_info(mach_task_self(), TASK_VM_INFO,
         (task_info_t)&taskInfo, &taskCount);
     if (taskResult == KERN_SUCCESS) {
-        const double appUsedGB = (double)taskInfo.resident_size / (1024.0 * 1024.0 * 1024.0);
+        const double appUsedGB = (double)taskInfo.phys_footprint / (1024.0 * 1024.0 * 1024.0);
         self.memoryLabel.text = [NSString stringWithFormat:@"แรมแอป %.2f GB", appUsedGB];
     } else {
         self.memoryLabel.text = @"แรมแอป —";
@@ -3039,6 +3040,8 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
          @"• นำเข้า MOD / PATCH และหน้าตั้งค่าสำหรับ iOS\n"
          @"• จัดการมอด: ดูรายการ เปิด/ปิด และลบมอดได้ในแอป\n"
          @"• รองรับแพทช์ Data Pack (มี DpFileList.bin) เช่นแพทช์อัปเดตทีม\n"
+         @"• HUD แสดงแรมที่ iOS ใช้ตัดสินจริง ลดแคชภาพเองก่อนแรมเต็ม\n"
+         @"• pes18.log เริ่มใหม่ทุกครั้งที่เปิดเกม (รอบก่อนเก็บไว้ที่ pes18.prev.log)\n"
          @"• ไอคอนและชื่อ PES 2018 ทั้งแอป\n"
          @"• ปุ่มลูกบอลลอย ⚽ เปิด/ปิด HUD และปรับความทึบ (ปิดลูกบอลได้ในตั้งค่า)\n"
          @"• HUD: FPS แรม อุณหภูมิ แบตเตอรี่ และเวลา\n"

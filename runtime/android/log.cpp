@@ -47,7 +47,17 @@ namespace
             std::fclose(existing);
             if (size > 4 * 1024 * 1024) std::remove(path);
         }
-        std::FILE* f = std::fopen(path, "a");
+        // One run per file: the last run is kept as <name>.prev.log and the
+        // log starts empty, so it no longer grows with every launch.
+        {
+            std::string prev = path;
+            const size_t dot = prev.rfind('.');
+            const size_t slash = prev.rfind('/');
+            if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) prev.insert(dot, ".prev");
+            else prev += ".prev";
+            std::rename(path, prev.c_str());
+        }
+        std::FILE* f = std::fopen(path, "w");
         if (!f) return nullptr;
         std::setvbuf(f, nullptr, _IOLBF, 0);
         std::fprintf(f, "\n===== new run, pid %d =====\n", int(getpid()));

@@ -439,6 +439,8 @@ void android::perf::RestoreMemory()
          (unsigned long long)(g_fullTextureBudget >> 20));
 }
 
+void android::perf::WatchMemory() {}
+
 void android::perf::TrimMemory(int level)
 {
     vk::pipeline::SaveCache();

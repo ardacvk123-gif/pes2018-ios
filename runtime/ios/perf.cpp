@@ -17,6 +17,7 @@
 #include <pthread.h>
 #include <pthread/qos.h>
 #include <sys/sysctl.h>
+#include <mach/mach.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -165,5 +166,37 @@ void android::perf::TrimMemory(int level)
         vk::textures::SetBudget(std::max<uint64_t>(g_fullTextureBudget / 2, 64ull << 20));
     LOGW("perf: memory warning; the texture budget is now %llu MB, %u MB still allowed",
          (unsigned long long)(vk::textures::Budget() >> 20), AvailableMemoryMB());
+}
+
+// The figure iOS ends an app by: its physical footprint, which counts GPU
+// memory too (the HUD's resident size did not, so it read 1.5 GB while the
+// app was really much larger).
+static uint64_t FootprintBytes()
+{
+    task_vm_info_data_t info = {};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return 0;
+    return info.phys_footprint;
+}
+
+void android::perf::WatchMemory()
+{
+    static unsigned tick = 0;
+    static unsigned lastTrim = 0;
+    tick++;
+    const uint32_t available = AvailableMemoryMB();
+    const uint64_t footprint = FootprintBytes() >> 20;
+    if (tick % 10 == 0)
+        LOGI("mem: footprint %llu MB, %u MB still allowed, texture budget %llu MB",
+             (unsigned long long)footprint, available, (unsigned long long)(vk::textures::Budget() >> 20));
+    // iOS sends its memory warning late, or not at all before it ends the app:
+    // trim first when less than ~450 MB is left, at most every 20 seconds.
+    if (available && available < 450 && tick - lastTrim >= 20)
+    {
+        lastTrim = tick;
+        LOGW("mem: only %u MB left (footprint %llu MB); trimming before iOS ends the app",
+             available, (unsigned long long)footprint);
+        TrimMemory(15);
+    }
 }
 #endif  // PES17_ANDROID && PES17_IOS

@@ -918,6 +918,9 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                     madeBefore = madeNow;
                     LOGW("tele: fps %u worst %u draws %u-%u same %u swap %u made %u", swaps, worst, dMin, dMax, same,
                          count, made);
+#if defined(PES17_IOS)
+                    android::perf::WatchMemory();
+#endif
                     // While the scene is frozen (a possible loader hang), sample the
                     // data-pack loader's completion word at the fixed global 0x84013920
                     // and its neighbours once a second, so we can see whether the count

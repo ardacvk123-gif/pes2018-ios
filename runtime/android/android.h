@@ -216,6 +216,9 @@ namespace android::perf
     uint32_t AvailableMemoryMB();
     // ComponentCallbacks2.onTrimMemory: release what can be released.
     void TrimMemory(int level);
+    // Once a second from the renderer: logs the app footprint every 10 s and
+    // halves the texture budget early when the system is close to ending the app.
+    void WatchMemory();
     // The other half of it, when the run comes back.
     void RestoreMemory();
     // Sets the defaults the renderer reads out of the environment, sized for
