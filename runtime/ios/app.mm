@@ -3037,6 +3037,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
          @"• กุญแจมีวันหมดอายุได้ ตรวจเวลาจากอินเทอร์เน็ต\n"
          @"• แผงสถานะเกม: ไฟล์เกม เซฟ ความละเอียด จอย กุญแจ\n"
          @"• นำเข้า MOD / PATCH และหน้าตั้งค่าสำหรับ iOS\n"
+         @"• จัดการมอด: ดูรายการ เปิด/ปิด และลบมอดได้ในแอป\n"
          @"• ไอคอนและชื่อ PES 2018 ทั้งแอป\n"
          @"• ปุ่มลูกบอลลอย ⚽ เปิด/ปิด HUD และปรับความทึบ (ปิดลูกบอลได้ในตั้งค่า)\n"
          @"• HUD: FPS แรม อุณหภูมิ แบตเตอรี่ และเวลา\n"
@@ -3143,7 +3144,105 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการไฟล์เกม PES 2018" message:detail preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า / ติดตั้ง ISO" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseGameImage]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"นำเข้า MOD / PATCH" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self chooseMods]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"จัดการมอด (ดู เปิด/ปิด ลบ)" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self showModManager]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+// Mods the game reads: files straight in Mods and folders one level down.
+// A mod is switched off by moving it into Mods/.disabled -- the game skips
+// folders whose name starts with a dot (kernel/files.cpp ResolveForReading).
+static unsigned long long PESModSize(NSString* path)
+{
+    NSFileManager* fm = NSFileManager.defaultManager; BOOL dir = NO;
+    if (![fm fileExistsAtPath:path isDirectory:&dir]) return 0;
+    if (!dir) return [[[fm attributesOfItemAtPath:path error:nil] objectForKey:NSFileSize] unsignedLongLongValue];
+    unsigned long long total = 0;
+    NSDirectoryEnumerator* en = [fm enumeratorAtPath:path];
+    for (NSString* sub in en) {
+        NSDictionary* a = en.fileAttributes;
+        if ([a[NSFileType] isEqualToString:NSFileTypeRegular]) total += [a[NSFileSize] unsignedLongLongValue];
+        (void)sub;
+    }
+    return total;
+}
+
+static NSString* PESSizeText(unsigned long long n)
+{
+    if (n >= 1024ull * 1024 * 1024) return [NSString stringWithFormat:@"%.2f GB", n / (1024.0 * 1024 * 1024)];
+    if (n >= 1024ull * 1024) return [NSString stringWithFormat:@"%.0f MB", n / (1024.0 * 1024)];
+    return [NSString stringWithFormat:@"%.0f KB", n / 1024.0];
+}
+
+- (void)showModManager
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSString* mods = [NSString stringWithUTF8String:g_modsFolder.c_str()];
+    NSString* off = [mods stringByAppendingPathComponent:@".disabled"];
+    NSMutableArray<NSString*>* on = [NSMutableArray array], *disabled = [NSMutableArray array];
+    for (NSString* n in [[fm contentsOfDirectoryAtPath:mods error:nil] ?: @[] sortedArrayUsingSelector:@selector(localizedStandardCompare:)]) {
+        NSString* l = n.lowercaseString;
+        if ([n hasPrefix:@"."] || ([l hasPrefix:@"skip"] && [l hasSuffix:@".txt"])) continue;
+        [on addObject:n];
+    }
+    for (NSString* n in [[fm contentsOfDirectoryAtPath:off error:nil] ?: @[] sortedArrayUsingSelector:@selector(localizedStandardCompare:)])
+        if (![n hasPrefix:@"."]) [disabled addObject:n];
+    NSString* msg = (on.count + disabled.count) == 0 ? @"ยังไม่มีมอด · นำเข้าได้จากปุ่ม นำเข้า MOD / PATCH หรือเมนูแพทช์" :
+        [NSString stringWithFormat:@"เปิดอยู่ %lu · ปิดอยู่ %lu\nแตะชื่อมอดเพื่อเปิด/ปิด หรือลบ\nมอดที่ปิดจะไม่ถูกโหลดในเกม",
+            (unsigned long)on.count, (unsigned long)disabled.count];
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"จัดการมอด" message:msg preferredStyle:UIAlertControllerStyleAlert];
+    for (NSString* n in on) {
+        NSString* full = [mods stringByAppendingPathComponent:n]; BOOL dir = NO; [fm fileExistsAtPath:full isDirectory:&dir];
+        NSString* title = [NSString stringWithFormat:@"✓ %@%@ · %@", dir ? @"📁 " : @"", n, PESSizeText(PESModSize(full))];
+        [alert addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self modActions:n path:full enabled:YES]; }]];
+    }
+    for (NSString* n in disabled) {
+        NSString* full = [off stringByAppendingPathComponent:n]; BOOL dir = NO; [fm fileExistsAtPath:full isDirectory:&dir];
+        NSString* title = [NSString stringWithFormat:@"○ %@%@ · %@ (ปิด)", dir ? @"📁 " : @"", n, PESSizeText(PESModSize(full))];
+        [alert addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [self modActions:n path:full enabled:NO]; }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)modActions:(NSString*)name path:(NSString*)path enabled:(BOOL)enabled
+{
+    NSString* mods = [NSString stringWithUTF8String:g_modsFolder.c_str()];
+    NSString* off = [mods stringByAppendingPathComponent:@".disabled"];
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:name
+        message:enabled ? @"มอดนี้เปิดอยู่ เกมจะโหลดไฟล์นี้แทนไฟล์เดิม" : @"มอดนี้ปิดอยู่ เกมใช้ไฟล์เดิมของเกม"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:enabled ? @"ปิดมอดนี้" : @"เปิดมอดนี้" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        NSFileManager* fm = NSFileManager.defaultManager;
+        NSString* destDir = enabled ? off : mods;
+        [fm createDirectoryAtPath:destDir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString* dest = [destDir stringByAppendingPathComponent:name];
+        NSError* err = nil;
+        if ([fm fileExistsAtPath:dest]) {
+            UIAlertController* a = [UIAlertController alertControllerWithTitle:@"มีชื่อนี้อยู่แล้ว"
+                message:@"มีมอดชื่อเดียวกันอีกฝั่ง ลบตัวใดตัวหนึ่งก่อน" preferredStyle:UIAlertControllerStyleAlert];
+            [a addAction:[UIAlertAction actionWithTitle:@"ตกลง" style:UIAlertActionStyleCancel handler:^(UIAlertAction*) { [self showModManager]; }]];
+            [self presentViewController:a animated:YES completion:nil];
+            return;
+        }
+        if (![fm moveItemAtPath:path toPath:dest error:&err]) LOGW("mods: could not move %s: %s", name.UTF8String, err.localizedDescription.UTF8String);
+        else LOGI("mods: %s %s", enabled ? "disabled" : "enabled", name.UTF8String);
+        [self showModManager];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"ลบมอดนี้" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
+        UIAlertController* c = [UIAlertController alertControllerWithTitle:@"ลบมอด?"
+            message:[NSString stringWithFormat:@"%@ จะถูกลบออกจากเครื่อง กู้คืนไม่ได้", name] preferredStyle:UIAlertControllerStyleAlert];
+        [c addAction:[UIAlertAction actionWithTitle:@"ลบ" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
+            NSError* err = nil;
+            if (![NSFileManager.defaultManager removeItemAtPath:path error:&err]) LOGW("mods: could not delete %s: %s", name.UTF8String, err.localizedDescription.UTF8String);
+            else LOGI("mods: deleted %s", name.UTF8String);
+            [self showModManager];
+        }]];
+        [c addAction:[UIAlertAction actionWithTitle:@"ยกเลิก" style:UIAlertActionStyleCancel handler:^(UIAlertAction*) { [self showModManager]; }]];
+        [self presentViewController:c animated:YES completion:nil];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"กลับ" style:UIAlertActionStyleCancel handler:^(UIAlertAction*) { [self showModManager]; }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
