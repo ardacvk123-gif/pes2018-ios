@@ -1,5 +1,7 @@
 // XamInput* -- gamepad state. Backed by SDL3 when available; otherwise reports
 // "no controller connected", which is a truthful answer the title handles.
+#include <mutex>
+#include <unordered_set>
 #if __has_include(<ppc_recomp_shared.h>)
 #include <sys/stat.h>
 #include <ppc_recomp_shared.h>
@@ -362,6 +364,15 @@ PPC_FUNC(__imp__XamInputGetState)
 
     uint32_t user  = ctx.r3.u32;
     uint32_t sAddr = ctx.r5.u32;
+    {
+        // Each distinct caller once, so a log shows which code reads the pad in
+        // which screen (menus, play, replays).
+        static std::mutex seenLock;
+        static std::unordered_set<uint32_t> seen;
+        std::lock_guard held(seenLock);
+        if (seen.size() < 64 && seen.insert(uint32_t(ctx.lr)).second)
+            LOGI("input: pad read by %08X (user %u)", uint32_t(ctx.lr), user);
+    }
     auto* out = GuestPtr<XInputState>(sAddr);
     if (!out) { ctx.r3.u64 = X_ERROR_DEVICE_NOT_CONNECTED; return; }
 

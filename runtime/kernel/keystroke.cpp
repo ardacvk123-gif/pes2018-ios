@@ -136,6 +136,9 @@ PPC_FUNC(__imp__XamInputGetKeystrokeEx)
                     keys.last |= mask;
                     keys.repeating = bit; keys.waiting = true; keys.since = now;
                     Fill(out, kVk[bit], kKeyDown, user);
+                    // Who takes each press: the title polls from several threads,
+                    // and a press goes to whichever asks first (replay skipping).
+                    LOGI("keys: %04X down for user %u, taken by %08X", kVk[bit], user, uint32_t(ctx.lr));
                     ctx.r3.u64 = X_ERROR_SUCCESS;
                     return;
                 }
