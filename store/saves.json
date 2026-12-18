@@ -1,1 +1,13 @@
-[]
+[
+  {
+    "id": "edit18-2627",
+    "name": "เซฟ 26/27 (Elite Soccer)",
+    "desc": "ข้อมูลทีมและนักเตะ 26/27 สำหรับแพทช์ 26/27 · จะทับข้อมูลทีมที่แก้ไว้ (ของเดิมเก็บเป็น .bak)",
+    "files": [
+      {
+        "name": "EDIT00000000",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/EDIT00000000"
+      }
+    ]
+  }
+]

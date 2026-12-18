@@ -10,5 +10,136 @@
     "name": "เสียงพากย์ภาษาไทย",
     "desc": "ผู้บรรยายในแมตช์พูดภาษาไทย ใช้คู่กับแพทช์ภาษาไทยได้ (406 MB)",
     "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-thai/pes18-thai-voice.zip"
+  },
+  {
+    "id": "elite18-2627",
+    "name": "แพทช์ 26/27 (Elite Soccer)",
+    "desc": "นักเตะ ทีม หน้า ชุด ตราสโมสร และสนาม ฤดูกาล 26/27 · ผลงานของทีม Elite Soccer · ใช้คู่กับเซฟ 26/27 ในเมนูเซฟ (10.7 GB ต้องมีที่ว่างพอ)",
+    "files": [
+      {
+        "name": "DpFileList.bin",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/DpFileList.bin"
+      },
+      {
+        "name": "01-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/01-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "02-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/02-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "05-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/05-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "06-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/06-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "07-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/07-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "08-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/08-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "09-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/09-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "10-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/10-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "11-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/11-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "12-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/12-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "13-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/13-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "14-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/14-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "16-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/16-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "17-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/17-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "18-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/18-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "19-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/19-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "20-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/20-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "21-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/21-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "23-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/23-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "25-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/25-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "26-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/26-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "27-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/27-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "28-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/28-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "29-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/29-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "30-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/30-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "31-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/31-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "32-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/32-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "33-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/33-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "34-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/34-ELITTEE_SOOCCER.cpk"
+      },
+      {
+        "name": "35-ELITTEE_SOOCCER.cpk",
+        "url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-2627/35-ELITTEE_SOOCCER.cpk"
+      }
+    ]
   }
 ]
