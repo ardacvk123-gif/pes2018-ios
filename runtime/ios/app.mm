@@ -3022,44 +3022,14 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
 - (void)showAbout
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
-    // What's new, newest first. Add a line here with every feature or fix
-    // players can notice, under the version it ships in.
-    NSString* message =
+    // Only who made it and which build this is (the owner dropped the
+    // changelog, 2026-12-18). CFBundleVersion is the CI run number, the N of
+    // the pes18-build-N release.
+    NSString* build = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"?";
+    NSString* message = [NSString stringWithFormat:
         @"PES2018 Launcher v1.0.0 (Thai) · Native iOS Port\n"
          @"by JPCPhone\n\n"
-         @"v1.0.0 · ฟีเจอร์\n"
-         @"• พอร์ต PES 2018 (Xbox 360) ให้รันบน iOS แบบ Native\n"
-         @"• หน้า Launcher ใหม่ ธีมสนามกลางคืน ภาษาไทย\n"
-         @"• ติดตั้งเกมจาก ISO ของคุณเองผ่านแอป Files\n"
-         @"• รองรับ ISO ที่หั่นเป็นส่วน (Game18-1 ถึง Game18-5)\n"
-         @"• ดาวน์โหลด ISO จากลิงก์ของคุณเอง พร้อมพัก ต่อ ยกเลิก\n"
-         @"• วิธีส่งไฟล์ผ่าน AirDrop / Finder\n"
-         @"• ระบบกุญแจ JPCPhone.key (วางโค้ดหรือเลือกไฟล์)\n"
-         @"• กุญแจมีวันหมดอายุได้ ตรวจเวลาจากอินเทอร์เน็ต\n"
-         @"• แผงสถานะเกม: ไฟล์เกม เซฟ ความละเอียด จอย กุญแจ\n"
-         @"• นำเข้า MOD / PATCH และหน้าตั้งค่าสำหรับ iOS\n"
-         @"• จัดการมอด: ดูรายการ เปิด/ปิด และลบมอดได้ในแอป\n"
-         @"• รองรับแพทช์ Data Pack (มี DpFileList.bin) เช่นแพทช์อัปเดตทีม\n"
-         @"• HUD แสดงแรมที่ iOS ใช้ตัดสินจริง ลดแคชภาพเองก่อนแรมเต็ม\n"
-         @"• pes18.log เริ่มใหม่ทุกครั้งที่เปิดเกม (รอบก่อนเก็บไว้ที่ pes18.prev.log)\n"
-         @"• ไอคอนและชื่อ PES 2018 ทั้งแอป\n"
-         @"• ปุ่มลูกบอลลอย ⚽ เปิด/ปิด HUD และปรับความทึบ (ปิดลูกบอลได้ในตั้งค่า)\n"
-         @"• HUD: FPS แรม อุณหภูมิ แบตเตอรี่ และเวลา\n"
-         @"• ต่อจอทีวีผ่าน HDMI (มือถือเป็นจอย)\n"
-         @"• เพลงพื้นหลังหน้า Launcher (Documents/Music)\n"
-         @"• ป้ายบอกสถานะแรม (เพิ่มแรมแล้วหรือยัง)\n"
-         @"• แตกไฟล์แพทช์ .zip / แพ็กใหญ่อัตโนมัติ และ skip.txt\n"
-         @"• ปุ่มอัพเดท คลังแพทช์ และคลังเซฟ (รายการอัพเดทจากเน็ต)\n"
-         @"• เมนูจัดการกุญแจ 🔑 ดูชื่อเจ้าของ วันหมดอายุ และจำนวนวันที่เหลือ\n"
-         @"• เครดิต by JPCPhone ที่หน้า Launcher\n\n"
-         @"v1.0.0 · แก้ไข\n"
-         @"• แก้ภาพกระพริบหลังปิดเมนูตั้งค่า\n"
-         @"• เมนูเปิด/ปิดแบบค่อยๆ จางลื่นๆ ไม่สไลด์กระตุก\n"
-         @"• ทุกหน้าใช้ธีมเดียวกับ Launcher (สนามกลางคืน + เขียวมะนาว)\n"
-         @"• นำเข้า MOD / PATCH แตกไฟล์ .zip ให้อัตโนมัติ\n"
-         @"• แก้ปุ่มดาวน์โหลดสีแดงที่ซ้อนทับแผงสถานะ\n"
-         @"• แก้ฟังก์ชันเกม 12 ตัวที่หายไประหว่างแข่ง\n"
-         @"• หน้าไฟล์เกมแสดงแค่สรุป และบอกความละเอียดเป็น p";
+         @"Build %@", build];
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"เกี่ยวกับ PES2018"
         message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"ปิด" style:UIAlertActionStyleCancel handler:nil]];
