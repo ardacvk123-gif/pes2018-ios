@@ -1396,7 +1396,7 @@ static void PESStyleClose(UIButton* b)
     UIButton* _heartButton;    // ❤️ for the maker, counted by the stats worker
     UILabel* _playersLabel;    // how many devices have opened the app
     NSString* _statsURL;       // updates.json "stats_url" (a Cloudflare Worker)
-    UILabel* _contactHint;     // "👈 ติดต่อสอบถาม" next to the credit; both open contact_url
+    UILabel* _contactHint;     // "ติดต่อสอบถาม 👇" above the credit; both open contact_url
     UIButton* _modsButton;
     bool _playRequested;
     bool _pickingMods;
@@ -1515,7 +1515,7 @@ static void PESStyleClose(UIButton* b)
     // Points back at the credit: tapping either opens the owner's page (contact_url
     // in store/updates.json, cached so it works offline). Hidden until a link is known.
     _contactHint = [UILabel new];
-    _contactHint.text = @"👈 ติดต่อสอบถาม";
+    _contactHint.text = @"ติดต่อสอบถาม 👇";
     _contactHint.textColor = [UIColor colorWithWhite:1.0 alpha:0.75];
     _contactHint.userInteractionEnabled = YES;
     [_contactHint addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(contactTapped)]];
@@ -1980,11 +1980,13 @@ static void PESStyleClose(UIButton* b)
     credit.frame = CGRectMake(leftX + versionW + 8.0 * scale, version.frame.origin.y,
                               MAX(0.0, MIN(creditW, leftW - versionW - 8.0 * scale)), 16.0 * scale);
     _contactHint.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightSemibold];
-    const CGFloat hintW = _contactHint.hidden ? 0.0 : ceil([_contactHint sizeThatFits:CGSizeMake(leftW, 16.0 * scale)].width);
-    _contactHint.frame = CGRectMake(CGRectGetMaxX(credit.frame) + 6.0 * scale, version.frame.origin.y,
-                                    MAX(0.0, MIN(hintW, _heartButton.frame.origin.x - 8.0 * scale - CGRectGetMaxX(credit.frame))), 16.0 * scale);
+    // Sits just above the credit, its arrow pointing down at it, so the bottom
+    // row (credit, players, heart) keeps its room.
+    const CGFloat hintW = ceil([_contactHint sizeThatFits:CGSizeMake(leftW, 16.0 * scale)].width);
+    _contactHint.frame = CGRectMake(credit.frame.origin.x + MAX(0.0, (credit.frame.size.width - hintW) / 2.0),
+                                    version.frame.origin.y - 17.0 * scale, hintW, 16.0 * scale);
     _playersLabel.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightSemibold];
-    const CGFloat playersX = (_contactHint.hidden ? CGRectGetMaxX(credit.frame) : CGRectGetMaxX(_contactHint.frame)) + 8.0 * scale;
+    const CGFloat playersX = CGRectGetMaxX(credit.frame) + 8.0 * scale;
     _playersLabel.frame = CGRectMake(playersX, version.frame.origin.y,
                                      MAX(0.0, _heartButton.frame.origin.x - 8.0 * scale - playersX), 16.0 * scale);
 
