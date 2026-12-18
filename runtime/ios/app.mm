@@ -2264,12 +2264,12 @@ static void PESStyleClose(UIButton* b)
     const uint32_t totalMB = android::perf::TotalMemoryMB();
     if ([self memoryIsUnlocked])
     {
-        mem.text = [NSString stringWithFormat:@"🔓 แรมพร้อม · %u MB", allowedMB];
+        mem.text = [NSString stringWithFormat:@"🔓 เพิ่มแรมแล้ว · %u MB", allowedMB];
         mem.textColor = [UIColor colorWithRed:0.35 green:1.0 blue:0.55 alpha:0.95];
     }
     else
     {
-        mem.text = [NSString stringWithFormat:@"🔒 ยังไม่ปลดแรม (เสี่ยงเด้ง) · %u/%u MB · แตะ", allowedMB, totalMB];
+        mem.text = [NSString stringWithFormat:@"🔒 ยังไม่เพิ่มแรม (เสี่ยงเด้ง) · %u/%u MB · แตะ", allowedMB, totalMB];
         mem.textColor = [UIColor colorWithRed:1.0 green:0.72 blue:0.25 alpha:0.98];
     }
 }
@@ -3047,7 +3047,7 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
          @"• HUD: FPS แรม อุณหภูมิ แบตเตอรี่ และเวลา\n"
          @"• ต่อจอทีวีผ่าน HDMI (มือถือเป็นจอย)\n"
          @"• เพลงพื้นหลังหน้า Launcher (Documents/Music)\n"
-         @"• ป้ายบอกสถานะแรม (ปลดแรมแล้วหรือยัง)\n"
+         @"• ป้ายบอกสถานะแรม (เพิ่มแรมแล้วหรือยัง)\n"
          @"• แตกไฟล์แพทช์ .zip / แพ็กใหญ่อัตโนมัติ และ skip.txt\n"
          @"• ปุ่มอัพเดท คลังแพทช์ และคลังเซฟ (รายการอัพเดทจากเน็ต)\n"
          @"• เมนูจัดการกุญแจ 🔑 ดูชื่อเจ้าของ วันหมดอายุ และจำนวนวันที่เหลือ\n"
