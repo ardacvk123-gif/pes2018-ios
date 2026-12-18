@@ -11,6 +11,9 @@ button that opens `url` (a link players can open, not the private release).
 `stats_url` (optional) is the counter worker (tools/stats-worker) behind the
 launcher's ❤️ button and player count.
 
+`contact_url` (optional, https) is opened when players tap "by JPCPhone" or
+"👈 ติดต่อสอบถาม" on the launcher. Without it the hint stays hidden.
+
 ```json
 { "latest_build": 30, "version": "1.0.1", "notes": "แก้ ...", "url": "https://..." }
 ```

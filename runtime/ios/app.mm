@@ -1396,6 +1396,7 @@ static void PESStyleClose(UIButton* b)
     UIButton* _heartButton;    // ❤️ for the maker, counted by the stats worker
     UILabel* _playersLabel;    // how many devices have opened the app
     NSString* _statsURL;       // updates.json "stats_url" (a Cloudflare Worker)
+    UILabel* _contactHint;     // "👈 ติดต่อสอบถาม" next to the credit; both open contact_url
     UIButton* _modsButton;
     bool _playRequested;
     bool _pickingMods;
@@ -1507,7 +1508,19 @@ static void PESStyleClose(UIButton* b)
     credit.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
     credit.textAlignment = NSTextAlignmentLeft;
     credit.tag = 1706;
+    credit.userInteractionEnabled = YES;
+    [credit addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(contactTapped)]];
     [_launcher addSubview:credit];
+
+    // Points back at the credit: tapping either opens the owner's page (contact_url
+    // in store/updates.json, cached so it works offline). Hidden until a link is known.
+    _contactHint = [UILabel new];
+    _contactHint.text = @"👈 ติดต่อสอบถาม";
+    _contactHint.textColor = [UIColor colorWithWhite:1.0 alpha:0.75];
+    _contactHint.userInteractionEnabled = YES;
+    [_contactHint addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(contactTapped)]];
+    _contactHint.hidden = ![self contactURL];
+    [_launcher addSubview:_contactHint];
 
     // Memory-unlock status: whether the re-signed app kept the increased-memory
     // entitlement (4 GB phones crash at full time without it). Tapping it explains.
@@ -1966,8 +1979,12 @@ static void PESStyleClose(UIButton* b)
     const CGFloat creditW = ceil([credit sizeThatFits:CGSizeMake(leftW, 16.0 * scale)].width);
     credit.frame = CGRectMake(leftX + versionW + 8.0 * scale, version.frame.origin.y,
                               MAX(0.0, MIN(creditW, leftW - versionW - 8.0 * scale)), 16.0 * scale);
+    _contactHint.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightSemibold];
+    const CGFloat hintW = _contactHint.hidden ? 0.0 : ceil([_contactHint sizeThatFits:CGSizeMake(leftW, 16.0 * scale)].width);
+    _contactHint.frame = CGRectMake(CGRectGetMaxX(credit.frame) + 6.0 * scale, version.frame.origin.y,
+                                    MAX(0.0, MIN(hintW, _heartButton.frame.origin.x - 8.0 * scale - CGRectGetMaxX(credit.frame))), 16.0 * scale);
     _playersLabel.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightSemibold];
-    const CGFloat playersX = CGRectGetMaxX(credit.frame) + 8.0 * scale;
+    const CGFloat playersX = (_contactHint.hidden ? CGRectGetMaxX(credit.frame) : CGRectGetMaxX(_contactHint.frame)) + 8.0 * scale;
     _playersLabel.frame = CGRectMake(playersX, version.frame.origin.y,
                                      MAX(0.0, _heartButton.frame.origin.x - 8.0 * scale - playersX), 16.0 * scale);
 
@@ -4311,13 +4328,38 @@ static NSString* PESSizeText(unsigned long long n)
         completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
             id obj = (data && !error) ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
             NSString* stats = [obj isKindOfClass:NSDictionary.class] && [obj[@"stats_url"] isKindOfClass:NSString.class] ? obj[@"stats_url"] : nil;
+            NSString* contact = [obj isKindOfClass:NSDictionary.class] && [obj[@"contact_url"] isKindOfClass:NSString.class] ? obj[@"contact_url"] : nil;
             dispatch_async(dispatch_get_main_queue(), ^{
                 PESViewController* s = weakSelf;
+                if (s && obj) {
+                    NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+                    if ([contact hasPrefix:@"https://"]) [ud setObject:contact forKey:@"contact_url"];
+                    else [ud removeObjectForKey:@"contact_url"];
+                    const BOOL hide = ![s contactURL];
+                    if (s->_contactHint.hidden != hide) { s->_contactHint.hidden = hide; [s.view setNeedsLayout]; }
+                }
                 if (!s || ![stats hasPrefix:@"https://"]) return;
                 s->_statsURL = [stats hasSuffix:@"/"] ? [stats substringToIndex:stats.length - 1] : stats;
                 [s postStats:@"/open" then:^(NSDictionary* st) { if (st) [weakSelf applyCommunityStats:st]; }];
             });
         }] resume];
+}
+
+- (NSURL*)contactURL
+{
+    NSString* u = [NSUserDefaults.standardUserDefaults stringForKey:@"contact_url"];
+    return [u hasPrefix:@"https://"] ? [NSURL URLWithString:u] : nil;
+}
+
+// "by JPCPhone" / "👈 ติดต่อสอบถาม": open the owner's page (the Facebook app takes
+// facebook.com links itself when it is installed).
+- (void)contactTapped
+{
+    NSURL* url = [self contactURL];
+    if (!url) return;
+    [UIView animateWithDuration:0.1 animations:^{ self->_contactHint.alpha = 0.4; }
+                     completion:^(BOOL) { [UIView animateWithDuration:0.15 animations:^{ self->_contactHint.alpha = 1.0; }]; }];
+    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
 
 - (void)heartTapped
