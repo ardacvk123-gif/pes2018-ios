@@ -257,4 +257,17 @@ functions = [
     { address = 0x828F7C74, size = 0xB5C },
     { address = 0x82D453C0, size = 0x114 },
 # --- fix_ladders end ---
+# Reached only with the Thai fonts + Elite Soccer data packs (2026-12-18 log):
+# pdata functions the analysis folded into their neighbours, and pointer-only
+# leaves/thunks that have no .pdata entry.
+    { address = 0x836A9958, size = 0xDC },
+    { address = 0x836A9EC0, size = 0x4C },
+    { address = 0x836A9F70, size = 0x4C },
+    { address = 0x8319F0D0, size = 0x38 },
+    { address = 0x832BB260, size = 0xAC },
+    { address = 0x82B29078, size = 0x4 },
+    { address = 0x82E0B1A0, size = 0x8 },
+    { address = 0x83B17D80, size = 0x8 },
+    { address = 0x83B17D88, size = 0x8 },
+    { address = 0x83B17D98, size = 0x8 },
 ]
