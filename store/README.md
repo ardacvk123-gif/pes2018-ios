@@ -8,6 +8,9 @@ page (no new build needed). Editing them does not start an IPA build.
 `pes18-build-N`). Players on an older build see "มีอัพเดทใหม่" with `notes` and a
 button that opens `url` (a link players can open, not the private release).
 
+`stats_url` (optional) is the counter worker (tools/stats-worker) behind the
+launcher's ❤️ button and player count.
+
 ```json
 { "latest_build": 30, "version": "1.0.1", "notes": "แก้ ...", "url": "https://..." }
 ```

@@ -1393,6 +1393,9 @@ static void PESStyleClose(UIButton* b)
     UIButton* _playButton;
     UIButton* _settingsButton;
     UIButton* _aboutButton;
+    UIButton* _heartButton;    // ❤️ for the maker, counted by the stats worker
+    UILabel* _playersLabel;    // how many devices have opened the app
+    NSString* _statsURL;       // updates.json "stats_url" (a Cloudflare Worker)
     UIButton* _modsButton;
     bool _playRequested;
     bool _pickingMods;
@@ -1534,6 +1537,19 @@ static void PESStyleClose(UIButton* b)
     [_aboutButton addTarget:self action:@selector(showAbout) forControlEvents:UIControlEventTouchUpInside];
     [self styleGlassButton:_aboutButton];
     [_launcher addSubview:_aboutButton];
+
+    _heartButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_heartButton addTarget:self action:@selector(heartTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self styleGlassButton:_heartButton];
+    _heartButton.hidden = YES;   // shown once the counter answers
+    [_launcher addSubview:_heartButton];
+    _playersLabel = [UILabel new];
+    _playersLabel.textAlignment = NSTextAlignmentRight;
+    _playersLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.6];
+    _playersLabel.adjustsFontSizeToFitWidth = YES;
+    _playersLabel.minimumScaleFactor = 0.7;
+    [_launcher addSubview:_playersLabel];
+    [self applyCommunityStats:nil];
 
     _bugReportButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_bugReportButton setTitle:@"🐞  แจ้งบัค" forState:UIControlStateNormal];
@@ -1940,8 +1956,20 @@ static void PESStyleClose(UIButton* b)
     UILabel* credit = (UILabel*)[_launcher viewWithTag:1706];
     credit.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightBold];
     const CGFloat versionW = MIN(leftW, ceil([version sizeThatFits:CGSizeMake(leftW, 16.0 * scale)].width));
+    // The heart and the player count share the bottom line, at its right end.
+    const CGFloat heartW = MIN(200.0 * scale, leftW * 0.42), heartH = 26.0 * scale;
+    _heartButton.frame = CGRectMake(leftX + leftW - heartW, version.frame.origin.y + 8.0 * scale - heartH / 2.0, heartW, heartH);
+    _heartButton.titleLabel.font = [UIFont systemFontOfSize:MAX(9.0, 11.0 * scale) weight:UIFontWeightBold];
+    _heartButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    _heartButton.titleLabel.minimumScaleFactor = 0.7;
+    _heartButton.layer.cornerRadius = heartH / 2.0;
+    const CGFloat creditW = ceil([credit sizeThatFits:CGSizeMake(leftW, 16.0 * scale)].width);
     credit.frame = CGRectMake(leftX + versionW + 8.0 * scale, version.frame.origin.y,
-                              MAX(0.0, leftW - versionW - 8.0 * scale), 16.0 * scale);
+                              MAX(0.0, MIN(creditW, leftW - versionW - 8.0 * scale)), 16.0 * scale);
+    _playersLabel.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightSemibold];
+    const CGFloat playersX = CGRectGetMaxX(credit.frame) + 8.0 * scale;
+    _playersLabel.frame = CGRectMake(playersX, version.frame.origin.y,
+                                     MAX(0.0, _heartButton.frame.origin.x - 8.0 * scale - playersX), 16.0 * scale);
 
     const CGFloat playW = MIN(250.0 * scale, leftW * 0.62);
     const CGFloat playH = (compact ? 46.0 : 54.0) * scale;
@@ -2455,6 +2483,43 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
         }] resume];
 }
 
+// How often each store file was downloaded, from GitHub's own release counters
+// (public API, no token). An entry with several files counts its most
+// downloaded one; the count is added to the entry's description.
+- (void)annotateDownloads:(NSArray<NSDictionary*>*)list then:(void (^)(NSArray<NSDictionary*>* list))done
+{
+    NSURL* api = [NSURL URLWithString:@"https://api.github.com/repos/jamesmith97/pes2018-ios/releases?per_page=100"];
+    NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.timeoutIntervalForRequest = 6.0;
+    [[[NSURLSession sessionWithConfiguration:cfg] dataTaskWithURL:api
+        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+            NSMutableDictionary<NSString*, NSNumber*>* counts = [NSMutableDictionary dictionary];
+            id releases = (data && !error) ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            if ([releases isKindOfClass:NSArray.class])
+                for (NSDictionary* r in releases) {
+                    if (![r isKindOfClass:NSDictionary.class] || ![r[@"assets"] isKindOfClass:NSArray.class]) continue;
+                    for (NSDictionary* a in r[@"assets"])
+                        if ([a isKindOfClass:NSDictionary.class] && [a[@"browser_download_url"] isKindOfClass:NSString.class])
+                            counts[a[@"browser_download_url"]] = a[@"download_count"];
+                }
+            NSMutableArray<NSDictionary*>* out = [NSMutableArray array];
+            for (NSDictionary* d in list) {
+                long n = -1;
+                if ([d[@"url"] isKindOfClass:NSString.class] && counts[d[@"url"]]) n = [counts[d[@"url"]] longValue];
+                if ([d[@"files"] isKindOfClass:NSArray.class])
+                    for (NSDictionary* f in d[@"files"])
+                        if ([f isKindOfClass:NSDictionary.class] && [f[@"url"] isKindOfClass:NSString.class] && counts[f[@"url"]])
+                            n = MAX(n, [counts[f[@"url"]] longValue]);
+                if (n < 0) { [out addObject:d]; continue; }
+                NSMutableDictionary* m = [d mutableCopy];
+                NSString* desc = [d[@"desc"] isKindOfClass:NSString.class] ? d[@"desc"] : @"";
+                m[@"desc"] = [NSString stringWithFormat:@"%@%@⬇ โหลดแล้ว %ld ครั้ง", desc, desc.length ? @" · " : @"", n];
+                [out addObject:m];
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{ done(out); });
+        }] resume];
+}
+
 - (NSArray<NSDictionary*>*)patchCatalog
 {
     return _storePatches ?: @[];
@@ -2574,8 +2639,10 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
         return;
     }
     [self fetchStoreList:@"patches.json" then:^(NSArray<NSDictionary*>* list) {
-        self->_storePatches = list;
-        [self presentPatchStore];
+        [self annotateDownloads:list then:^(NSArray<NSDictionary*>* shown) {
+            self->_storePatches = shown;
+            [self presentPatchStore];
+        }];
     }];
 }
 
@@ -2656,8 +2723,10 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
 {
     if (!self.isViewLoaded || !self.view.window || self.presentedViewController) return;
     [self fetchStoreList:@"saves.json" then:^(NSArray<NSDictionary*>* list) {
-        self->_storeSaves = list;
-        [self presentSaveStore];
+        [self annotateDownloads:list then:^(NSArray<NSDictionary*>* shown) {
+            self->_storeSaves = shown;
+            [self presentSaveStore];
+        }];
     }];
 }
 
@@ -4174,6 +4243,103 @@ static NSString* PESSizeText(unsigned long long n)
     if (done) return;
     done = YES;
     [self checkForUpdate:NO];   // automatic launch check: silent unless an update exists
+    [self loadCommunityStats];
+}
+
+// ---- community counters (❤️ and players) -------------------------------------
+// A Cloudflare Worker (tools/stats-worker) counts hearts and devices. Its address
+// comes from store/updates.json ("stats_url"), so it can move without a build.
+// The only thing sent is a random id this app made once; nothing personal.
+- (NSString*)statsDeviceId
+{
+    NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+    NSString* id_ = [ud stringForKey:@"stats_device_id"];
+    if (id_.length != 32) {
+        id_ = [[[NSUUID UUID].UUIDString stringByReplacingOccurrencesOfString:@"-" withString:@""] lowercaseString];
+        [ud setObject:id_ forKey:@"stats_device_id"];
+    }
+    return id_;
+}
+
+- (void)applyCommunityStats:(NSDictionary*)st
+{
+    NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+    if ([st isKindOfClass:NSDictionary.class] && st[@"hearts"]) {
+        [ud setObject:st forKey:@"stats_last"];
+    } else {
+        st = [ud dictionaryForKey:@"stats_last"];
+    }
+    if (!st) { _heartButton.hidden = YES; _playersLabel.text = @""; return; }
+    const long hearts = [st[@"hearts"] longValue], players = [st[@"players"] longValue];
+    const BOOL hearted = [ud boolForKey:@"stats_hearted"];
+    NSString* title = hearted ? [NSString stringWithFormat:@"❤️ ขอบคุณที่ให้กำลังใจ · %ld", hearts]
+                              : [NSString stringWithFormat:@"❤️ ให้กำลังใจคนทำ · %ld", hearts];
+    [_heartButton setTitle:title forState:UIControlStateNormal];
+    _heartButton.hidden = NO;
+    _playersLabel.text = players > 0 ? [NSString stringWithFormat:@"👥 ผู้เล่น %ld คน", players] : @"";
+}
+
+- (void)postStats:(NSString*)path then:(void (^)(NSDictionary* st))done
+{
+    if (_statsURL.length == 0) { if (done) done(nil); return; }
+    NSURL* url = [NSURL URLWithString:[_statsURL stringByAppendingString:path]];
+    if (!url) { if (done) done(nil); return; }
+    NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
+    req.HTTPMethod = @"POST";
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{ @"id": [self statsDeviceId] } options:0 error:nil];
+    NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.timeoutIntervalForRequest = 10.0;
+    [[[NSURLSession sessionWithConfiguration:cfg] dataTaskWithRequest:req
+        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+            const NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse*)response).statusCode : 0;
+            id obj = (data && !error && status == 200) ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (done) done([obj isKindOfClass:NSDictionary.class] ? obj : nil);
+            });
+        }] resume];
+}
+
+- (void)loadCommunityStats
+{
+    NSURL* manifest = [NSURL URLWithString:[kStoreBase stringByAppendingString:@"updates.json"]];
+    NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    cfg.timeoutIntervalForRequest = 10.0;
+    __weak PESViewController* weakSelf = self;
+    [[[NSURLSession sessionWithConfiguration:cfg] dataTaskWithURL:manifest
+        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+            id obj = (data && !error) ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            NSString* stats = [obj isKindOfClass:NSDictionary.class] && [obj[@"stats_url"] isKindOfClass:NSString.class] ? obj[@"stats_url"] : nil;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                PESViewController* s = weakSelf;
+                if (!s || ![stats hasPrefix:@"https://"]) return;
+                s->_statsURL = [stats hasSuffix:@"/"] ? [stats substringToIndex:stats.length - 1] : stats;
+                [s postStats:@"/open" then:^(NSDictionary* st) { if (st) [weakSelf applyCommunityStats:st]; }];
+            });
+        }] resume];
+}
+
+- (void)heartTapped
+{
+    NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+    if ([ud boolForKey:@"stats_hearted"]) {
+        [UIView animateWithDuration:0.12 animations:^{ self->_heartButton.transform = CGAffineTransformMakeScale(1.08, 1.08); }
+                         completion:^(BOOL) { [UIView animateWithDuration:0.12 animations:^{ self->_heartButton.transform = CGAffineTransformIdentity; }]; }];
+        return;
+    }
+    _heartButton.enabled = NO;
+    [self postStats:@"/heart" then:^(NSDictionary* st) {
+        self->_heartButton.enabled = YES;
+        if (!st) {
+            [self patchAlert:@"ส่งหัวใจไม่สำเร็จ" message:@"ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้งนะครับ"];
+            return;
+        }
+        [ud setBool:YES forKey:@"stats_hearted"];
+        [self applyCommunityStats:st];
+        [UIView animateWithDuration:0.15 animations:^{ self->_heartButton.transform = CGAffineTransformMakeScale(1.12, 1.12); }
+                         completion:^(BOOL) { [UIView animateWithDuration:0.2 animations:^{ self->_heartButton.transform = CGAffineTransformIdentity; }]; }];
+    }];
 }
 
 // Tapped the launcher's "⟳ อัพเดท" button.
