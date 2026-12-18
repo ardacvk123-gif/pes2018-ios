@@ -938,6 +938,34 @@ int install::RepairModPackages(const fs::path& mods, const fs::path& saves, std:
     return repaired;
 }
 
+namespace
+{
+    // Whether a CRI archive's file table names a folder (e.g. "use/string").
+    // The table sits at 0x800 in every PES pack seen; it may be XOR-masked
+    // (CRI's @UTF keystream). Anything unexpected answers true, which keeps
+    // the older, safer-for-text behaviour.
+    bool ArchiveNamesFolder(const fs::path& cpk, const std::string& folder)
+    {
+        std::ifstream in(cpk, std::ios::binary);
+        if (!in) return false;
+        uint8_t head[16] = {};
+        in.seekg(0x800);
+        if (!in.read(reinterpret_cast<char*>(head), 16) || std::memcmp(head, "TOC ", 4) != 0) return true;
+        uint64_t size = 0;
+        for (int i = 7; i >= 0; i--) size = size << 8 | head[8 + i];   // little-endian
+        if (size == 0 || size > (64u << 20)) return true;
+        std::vector<uint8_t> t(size_t(size), 0);
+        if (!in.read(reinterpret_cast<char*>(t.data()), std::streamsize(t.size()))) return true;
+        if (t.size() >= 4 && std::memcmp(t.data(), "@UTF", 4) != 0)
+        {
+            uint32_t m = 0x655F;
+            for (uint8_t& b : t) { b ^= uint8_t(m); m = (m * 0x4115) & 0xFFFF; }
+            if (std::memcmp(t.data(), "@UTF", 4) != 0) return true;
+        }
+        return std::search(t.begin(), t.end(), folder.begin(), folder.end()) != t.end();
+    }
+}
+
 int install::MergeDpFileLists(const fs::path& mods, std::string& report)
 {
     // Record layout (kernel/files.cpp CloseListGaps): 48 bytes each, big-endian
@@ -1072,6 +1100,36 @@ int install::MergeDpFileLists(const fs::path& mods, std::string& report)
             bool want = false;
             for (const auto& t : tops) if (t.second == leaf) want = true;
             if (!want) { std::error_code rec; fs::remove(e.path(), rec); }
+        }
+        // Only when a data pack really ships that language's text: PES 2018
+        // patches such as Elite Soccer keep theirs in another language folder,
+        // and a disc text archive listed as a data pack among them broke the
+        // menus (bad calls after the top menu) though either one alone worked.
+        if (!tops.empty())
+        {
+            std::vector<std::pair<fs::path, std::string>> needed;
+            for (const auto& t : tops)
+            {
+                const std::string leaf = lower(t.second.substr(4));            // dt20_use_x36.cpk
+                const size_t a = leaf.find('_'), b = leaf.find('_', a + 1);
+                const std::string folder = (a != std::string::npos && b != std::string::npos)
+                    ? leaf.substr(a + 1, b - a - 1) + "/string" : std::string();
+                bool ships = folder.empty();
+                for (const auto& r : records)
+                {
+                    if (ships) break;
+                    const std::string name(reinterpret_cast<const char*>(r.data() + 16), strnlen(reinterpret_cast<const char*>(r.data() + 16), 32));
+                    fs::path pack = mods / name;
+                    if (fs::exists(pack, ec)) ships = ArchiveNamesFolder(pack, folder);
+                }
+                if (ships) needed.push_back(t);
+                else
+                {
+                    LOGI("patches: no data pack ships %s; %s stays a plain override", folder.c_str(), t.first.filename().string().c_str());
+                    std::error_code rec; fs::remove(mods / t.second, rec);
+                }
+            }
+            tops.swap(needed);
         }
         const bool withTops = !tops.empty() && usable >= 1 && !records.empty();
 
