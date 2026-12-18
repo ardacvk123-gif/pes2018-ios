@@ -942,25 +942,26 @@ namespace
 {
     // Whether a CRI archive's file table names a folder (e.g. "use/string").
     // The table sits at 0x800 in every PES pack seen; it may be XOR-masked
-    // (CRI's @UTF keystream). Anything unexpected answers true, which keeps
-    // the older, safer-for-text behaviour.
+    // (CRI's @UTF keystream), and patch makers scramble the "TOC " tag itself
+    // (Elite Soccer), so only the size after it is trusted. A table that cannot
+    // be read is taken as not naming the folder.
     bool ArchiveNamesFolder(const fs::path& cpk, const std::string& folder)
     {
         std::ifstream in(cpk, std::ios::binary);
         if (!in) return false;
         uint8_t head[16] = {};
         in.seekg(0x800);
-        if (!in.read(reinterpret_cast<char*>(head), 16) || std::memcmp(head, "TOC ", 4) != 0) return true;
+        if (!in.read(reinterpret_cast<char*>(head), 16)) return false;
         uint64_t size = 0;
         for (int i = 7; i >= 0; i--) size = size << 8 | head[8 + i];   // little-endian
-        if (size == 0 || size > (64u << 20)) return true;
+        if (size == 0 || size > (64u << 20)) return false;
         std::vector<uint8_t> t(size_t(size), 0);
-        if (!in.read(reinterpret_cast<char*>(t.data()), std::streamsize(t.size()))) return true;
+        if (!in.read(reinterpret_cast<char*>(t.data()), std::streamsize(t.size()))) return false;
         if (t.size() >= 4 && std::memcmp(t.data(), "@UTF", 4) != 0)
         {
             uint32_t m = 0x655F;
             for (uint8_t& b : t) { b ^= uint8_t(m); m = (m * 0x4115) & 0xFFFF; }
-            if (std::memcmp(t.data(), "@UTF", 4) != 0) return true;
+            if (std::memcmp(t.data(), "@UTF", 4) != 0) return false;
         }
         return std::search(t.begin(), t.end(), folder.begin(), folder.end()) != t.end();
     }
