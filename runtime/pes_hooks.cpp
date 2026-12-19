@@ -164,44 +164,24 @@ namespace
     }
 }
 
-// Small blocks get 8 spare bytes at their end, filled with a pattern, and
-// who asked for each one is remembered. A text that runs a few bytes past
-// its block (what the broken headers above showed: "_2" written over the next
-// header) lands in the spare bytes instead of the next block, and the free
-// below names the code that allocated the block it overran.
+// Small blocks get 8 spare bytes at their end. With the Thai text and the
+// Elite Soccer packs together, a few strings run a few bytes past their
+// blocks ("_2" written over the next block's header showed it), which broke
+// the heap and crashed or hung a match. The spare bytes take the overrun
+// instead. (Build 50 also remembered who allocated each block and named any
+// that overran; the matches then played clean, so that bookkeeping, a lock
+// on every small allocation, is gone.)
 namespace
 {
     constexpr uint32_t kPad = 8;
-    constexpr uint8_t kPadByte = 0xFD;
     constexpr uint32_t kPadUpTo = 64;
-    struct SmallBlock { uint32_t size, chunk, lr, lr2; };
-    std::mutex g_smallLock;
-    std::unordered_map<uint32_t, SmallBlock> g_small;
-    std::atomic<int> g_padReports{ 0 };
 }
 
 GUEST_HOOK(825B49C8)
 {
     const uint32_t size = ctx.r4.u32;
-    const bool pad = size > 0 && size <= kPadUpTo;
-    const uint32_t lr = uint32_t(ctx.lr);
-    uint32_t lr2 = 0;
-    if (pad)
-    {
-        ctx.r4.u64 = size + kPad;
-        const uint32_t up = *GuestPtr<be32>(ctx.r1.u32);
-        if (up > ctx.r1.u32 && up < 0xFFFF0000u) lr2 = *GuestPtr<be32>(up - 8);
-    }
+    if (size > 0 && size <= kPadUpTo) ctx.r4.u64 = size + kPad;
     GUEST_ORIG(825B49C8)(ctx, base);
-    const uint32_t mem = ctx.r3.u32;
-    if (!pad || mem < 0x10000 || mem >= 0xFFFF0000u) return;
-    const uint32_t head = *GuestPtr<be32>(mem - 8 + 4);
-    if ((head & 3) == 0) return;
-    std::memset(GuestPtr<uint8_t>(mem + size), kPadByte, kPad);
-    static std::atomic<bool> said{ false };
-    if (!said.exchange(true)) LOGI("heap-check: blocks of up to %u bytes get %u spare bytes", kPadUpTo, kPad);
-    std::lock_guard g(g_smallLock);
-    g_small[mem] = { size, head & ~7u, lr, lr2 };
 }
 
 GUEST_HOOK(825B9178)
@@ -241,32 +221,6 @@ GUEST_HOOK(825B9178)
             DumpGuestBytes("before and at the freed block", p - 160, 192);
             if (next && (head & ~7u) <= 4096)
                 DumpGuestBytes("the freed block's end and the next header", next - 64, 96);
-        }
-    }
-    // A padded block (see the malloc hook below): its 8 spare bytes must still
-    // hold the pattern written there when it was handed out.
-    {
-        const uint32_t mem = ctx.r4.u32;
-        SmallBlock block{};
-        bool known = false;
-        {
-            std::lock_guard g(g_smallLock);
-            auto it = g_small.find(mem);
-            if (it != g_small.end()) { block = it->second; known = true; g_small.erase(it); }
-        }
-        if (known && mem >= 0x10000 && mem < 0xFFFF0000u &&
-            (uint32_t(*GuestPtr<be32>(mem - 8 + 4)) & ~7u) == block.chunk)
-        {
-            uint32_t ran = 0;
-            for (uint32_t i = 0; i < kPad; i++)
-                if (*GuestPtr<uint8_t>(mem + block.size + i) != kPadByte) ran = i + 1;
-            if (ran && g_padReports.fetch_add(1) < 8)
-            {
-                LOGW("heap-check: a %u-byte block at %08X was written %u byte(s) past its end; "
-                     "allocated from %08X <- %08X, freed from %08X (mstate %08X)",
-                     block.size, mem, ran, block.lr, block.lr2, uint32_t(ctx.lr), ctx.r3.u32);
-                DumpGuestBytes("the block and its spare bytes", mem - 8, (block.size + kPad + 8 + 15) & ~15u);
-            }
         }
     }
     GUEST_ORIG(825B9178)(ctx, base);
