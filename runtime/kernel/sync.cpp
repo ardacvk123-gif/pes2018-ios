@@ -21,6 +21,7 @@
 #include <thread>
 #include <algorithm>
 #include <vector>
+#include <unordered_map>
 
 using namespace kernel;
 
@@ -145,6 +146,38 @@ namespace
         *GuestPtr<be32>(cs + kRecursionCount) = 1;
     }
 
+    // Who a KTHREAD is, for the "held by" line: each thread notes itself the
+    // first time it waits on a critical section.
+    std::mutex g_namesLock;
+    std::unordered_map<uint32_t, const char*> g_kthreadNames;
+    void NoteThread(uint32_t kthread)
+    {
+        thread_local bool noted = false;
+        if (noted) return;
+        noted = true;
+        std::lock_guard g(g_namesLock);
+        g_kthreadNames[kthread] = crash::CurrentThreadName();
+    }
+    const char* NameOf(uint32_t kthread)
+    {
+        std::lock_guard g(g_namesLock);
+        auto it = g_kthreadNames.find(kthread);
+        return it != g_kthreadNames.end() && it->second ? it->second : "a thread that never waited";
+    }
+    // Where each contended lock was last taken: a small table keyed by the
+    // lock's address (collisions only lose a hint).
+    constexpr size_t kTakenSlots = 4096;
+    std::atomic<uint64_t> g_taken[kTakenSlots];
+    void NoteTaken(uint32_t cs, uint32_t lr)
+    {
+        g_taken[(cs >> 3) % kTakenSlots].store((uint64_t(cs) << 32) | lr, std::memory_order_relaxed);
+    }
+    uint32_t TakenAt(uint32_t cs)
+    {
+        const uint64_t v = g_taken[(cs >> 3) % kTakenSlots].load(std::memory_order_relaxed);
+        return uint32_t(v >> 32) == cs ? uint32_t(v) : 0;
+    }
+
     // TLS slots. Allocation is process-wide, values are per-thread.
     std::mutex g_tlsLock;
     std::vector<bool> g_tlsUsed;
@@ -182,15 +215,29 @@ PPC_FUNC(__imp__RtlEnterCriticalSection)
     }
     if (TakeIfOwned(cs, me)) return;
     for (uint32_t spin = *GuestPtr<uint8_t>(cs + 1) * 256u; spin; spin--)
-        if (CompareExchange(cs + kLockCount, uint32_t(-1), 0)) { Own(cs, me); return; }
+        if (CompareExchange(cs + kLockCount, uint32_t(-1), 0)) { Own(cs, me); NoteTaken(cs, uint32_t(ctx.lr)); return; }
+    NoteThread(me);
     // Counted in before sleeping, so the owner's leave knows to wake a waiter.
     if (Add(cs + kLockCount, 1) != 0)
         if (auto event = ObjectAt(cs))
         {
             Dispatcher* object = event.get();
-            Wait(&object, 1, false, nullptr);
+            // In 2 s steps, so a lock held for ever says who holds it (once
+            // for each lock), and from where it was taken.
+            const int64_t step = -20000000;   // 2 s, NT's relative 100 ns
+            bool told = false;
+            while (Wait(&object, 1, false, &step) == X_STATUS_TIMEOUT)
+            {
+                if (told) continue;
+                told = true;
+                const uint32_t owner = *GuestPtr<be32>(cs + kOwningThread);
+                LOGW("sync: '%s' (lr %08X) has waited 2 s for critical section %08X; held by '%s'"
+                     " (recursion %u, taken at lr %08X)", crash::CurrentThreadName(), uint32_t(ctx.lr), cs,
+                     NameOf(owner), uint32_t(*GuestPtr<be32>(cs + kRecursionCount)), TakenAt(cs));
+            }
         }
     Own(cs, me);
+    NoteTaken(cs, uint32_t(ctx.lr));
 }
 
 PPC_FUNC(__imp__RtlLeaveCriticalSection)
