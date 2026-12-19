@@ -6,6 +6,8 @@
 #include <unordered_map>
 #include <cstring>
 #include <atomic>
+#include <mutex>
+#include <thread>
 #include "../../kernel/kernel.h"
 #include "../../guest_memory.h"
 #include <unordered_set>
@@ -884,6 +886,35 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                 uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count()) };
             last = now; count++;
 #ifdef PES17_IOS
+            // A hang where the title stops presenting at all leaves the frozen-
+            // scene capture below unasked, since that runs here, in a swap. A
+            // watchdog notes each swap and dumps every thread's stack when none
+            // has come for 8 s (up to three times a run).
+            {
+                static std::atomic<int64_t> lastSwapMs{ 0 };
+                auto msNow = [] { return int64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                      std::chrono::steady_clock::now().time_since_epoch()).count()); };
+                lastSwapMs.store(msNow(), std::memory_order_relaxed);
+                static std::once_flag started;
+                std::call_once(started, [msNow] {
+                    std::thread([msNow] {
+                        int dumps = 0;
+                        bool stalled = false;
+                        while (dumps < 3)
+                        {
+                            std::this_thread::sleep_for(std::chrono::seconds(1));
+                            const int64_t gap = msNow() - lastSwapMs.load(std::memory_order_relaxed);
+                            if (gap < 8000) { stalled = false; continue; }
+                            if (stalled) continue;
+                            stalled = true; dumps++;
+                            LOGW("auto-capture: no frame for %lld ms; dumping threads", (long long)gap);
+                            kernel::DumpYieldStacks(dumps);
+                            kernel::ReportWaits();
+                            crash::DumpAllThreads("no-frame stall capture");
+                        }
+                    }).detach();
+                });
+            }
             // A hitch (a frame that took 1.5 frames or more at 30): where the
             // renderer's time went since the last frame, so the rest -- the
             // title's own CPU time -- is what is left of the interval.
@@ -925,12 +956,17 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                 // every thread is and -- via the yield stacks -- which guest
                 // function the main thread is spinning in, so the wait is found.
                 {
-                    static bool autoCaptured = false;
-                    if (!autoCaptured && same > 900)
+                    // Up to three a run: the first frozen stretch is often a
+                    // long load that ends, and the hang that matters comes later.
+                    static int autoCaptured = 0;
+                    static bool inStall = false;
+                    if (same == 0) inStall = false;
+                    if (!inStall && autoCaptured < 3 && same > 900)
                     {
-                        autoCaptured = true;
+                        inStall = true;
+                        autoCaptured++;
                         LOGW("auto-capture: scene frozen for %u frames (possible loader hang); dumping threads", same);
-                        kernel::DumpYieldStacks(1);
+                        kernel::DumpYieldStacks(10 + autoCaptured);
                         crash::DumpAllThreads("auto loading-stall capture");
                         g_captureBurst = 8;
                     }
