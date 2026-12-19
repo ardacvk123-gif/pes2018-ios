@@ -31,6 +31,8 @@
 #endif
 #if defined(__APPLE__)
 #include <sys/ucontext.h>
+#include <dlfcn.h>
+#include <mach/mach.h>
 #endif
 #include <fcntl.h>
 #include <unistd.h>
@@ -339,6 +341,55 @@ namespace
         g_dumping.store(false, std::memory_order_release);
     }
 
+#if defined(__APPLE__) && defined(__aarch64__)
+    // iOS: a signal sent to a guest thread never prints its stack, so stop the
+    // thread through Mach, copy pc, lr and the frame-pointer chain, let it go,
+    // and only then name the addresses (dladdr takes locks the stopped thread
+    // may hold). Two looks 40 ms apart tell a thread that is stuck in one
+    // place from one that goes round a loop.
+    bool SampleThread(pthread_t handle, uintptr_t* out, int& count)
+    {
+        count = 0;
+        const mach_port_t port = pthread_mach_thread_np(handle);
+        if (port == MACH_PORT_NULL || thread_suspend(port) != KERN_SUCCESS) return false;
+        arm_thread_state64_t state{};
+        mach_msg_type_number_t n = ARM_THREAD_STATE64_COUNT;
+        if (thread_get_state(port, ARM_THREAD_STATE64, thread_state_t(&state), &n) == KERN_SUCCESS)
+        {
+            const uintptr_t hi = uintptr_t(pthread_get_stackaddr_np(handle));
+            const uintptr_t lo = hi - pthread_get_stacksize_np(handle);
+            out[count++] = uintptr_t(arm_thread_state64_get_pc(state));
+            out[count++] = uintptr_t(arm_thread_state64_get_lr(state));
+            uintptr_t fp = uintptr_t(arm_thread_state64_get_fp(state));
+            while (count < 24 && fp >= lo && fp + 16 <= hi && (fp & 7) == 0)
+            {
+                const uintptr_t* frame = reinterpret_cast<const uintptr_t*>(fp);
+                const uintptr_t ret = frame[1] & 0x0000000FFFFFFFFFull;   // strip a PAC signature
+                if (!ret) break;
+                out[count++] = ret;
+                if (frame[0] <= fp) break;
+                fp = frame[0];
+            }
+        }
+        thread_resume(port);
+        return count > 0;
+    }
+
+    void PrintSample(const uintptr_t* at, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            Dl_info info{};
+            if (dladdr(reinterpret_cast<void*>(at[i]), &info) && info.dli_sname)
+                std::fprintf(stderr, "[E]   %2d %016lx %s + %lu\n", i, (unsigned long)at[i], info.dli_sname,
+                             (unsigned long)(at[i] - uintptr_t(info.dli_saddr)));
+            else
+                std::fprintf(stderr, "[E]   %2d %016lx\n", i, (unsigned long)at[i]);
+        }
+        std::fflush(stderr);
+    }
+#endif
+
     void DumpOtherThreads()
     {
         std::vector<ThreadEntry> threads;
@@ -352,6 +403,20 @@ namespace
             if (pthread_equal(t.handle, self)) continue;
             std::fprintf(stderr, "\n[E] ==== %s ====\n", t.name);
             std::fflush(stderr);
+#if defined(__APPLE__) && defined(__aarch64__)
+            uintptr_t first[24], second[24];
+            int a = 0, b = 0;
+            if (!SampleThread(t.handle, first, a)) { std::fprintf(stderr, "[E]   (could not stop the thread)\n"); continue; }
+            usleep(40000);
+            SampleThread(t.handle, second, b);
+            PrintSample(first, a);
+            if (b && second[0] != first[0])
+            {
+                std::fprintf(stderr, "[E]   40 ms later, still running:\n");
+                PrintSample(second, b);
+            }
+            continue;
+#endif
 #ifndef PES17_ANDROID
             g_dumping.store(true, std::memory_order_release);
             if (pthread_kill(t.handle, SIGUSR1) != 0) { g_dumping.store(false); continue; }
