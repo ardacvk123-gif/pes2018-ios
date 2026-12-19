@@ -37,6 +37,7 @@
 #import "download.h"
 #import "remote_image.h"
 #import "license.h"
+#import "chat.h"
 
 #include <filesystem>
 #include <pthread.h>
@@ -1399,6 +1400,7 @@ static void PESStyleClose(UIButton* b)
     UIButton* _settingsButton;
     UIButton* _aboutButton;
     UIButton* _heartButton;    // ❤️ for the maker, counted by the stats worker
+    UIButton* _chatButton;     // floating 💬: the players' chat room (chat.mm)
     UILabel* _playersLabel;    // how many devices have opened the app
     NSString* _statsURL;       // updates.json "stats_url" (a Cloudflare Worker)
     UILabel* _contactHint;     // "ติดต่อสอบถาม 👇" above the credit; both open contact_url
@@ -1562,6 +1564,19 @@ static void PESStyleClose(UIButton* b)
     [self styleGlassButton:_heartButton];
     _heartButton.hidden = YES;   // shown once the counter answers
     [_launcher addSubview:_heartButton];
+
+    // The players' chat: a round 💬 floating in the bottom-right corner.
+    _chatButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_chatButton setTitle:@"💬" forState:UIControlStateNormal];
+    _chatButton.backgroundColor = [UIColor colorWithRed:0.07 green:0.09 blue:0.08 alpha:0.92];
+    _chatButton.layer.borderWidth = 1.5;
+    _chatButton.layer.borderColor = PESLime().CGColor;
+    _chatButton.layer.shadowColor = UIColor.blackColor.CGColor;
+    _chatButton.layer.shadowOpacity = 0.5;
+    _chatButton.layer.shadowRadius = 6;
+    _chatButton.layer.shadowOffset = CGSizeMake(0, 2);
+    [_chatButton addTarget:self action:@selector(openChat) forControlEvents:UIControlEventTouchUpInside];
+    [_launcher addSubview:_chatButton];
     _playersLabel = [UILabel new];
     _playersLabel.textAlignment = NSTextAlignmentRight;
     _playersLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.6];
@@ -1977,6 +1992,13 @@ static void PESStyleClose(UIButton* b)
     const CGFloat versionW = MIN(leftW, ceil([version sizeThatFits:CGSizeMake(leftW, 16.0 * scale)].width));
     // The heart and the player count share the bottom line, at its right end.
     const CGFloat heartW = MIN(200.0 * scale, leftW * 0.42), heartH = 26.0 * scale;
+    {
+        const CGFloat chatD = 46.0 * scale;
+        _chatButton.frame = CGRectMake(w - safe.right - chatD - 14.0 * scale, h - safe.bottom - chatD - 10.0 * scale, chatD, chatD);
+        _chatButton.layer.cornerRadius = chatD / 2.0;
+        _chatButton.titleLabel.font = [UIFont systemFontOfSize:22.0 * scale];
+        [_launcher bringSubviewToFront:_chatButton];
+    }
     _heartButton.frame = CGRectMake(leftX + leftW - heartW, version.frame.origin.y + 8.0 * scale - heartH / 2.0, heartW, heartH);
     _heartButton.titleLabel.font = [UIFont systemFontOfSize:MAX(9.0, 11.0 * scale) weight:UIFontWeightBold];
     _heartButton.titleLabel.adjustsFontSizeToFitWidth = YES;
@@ -4334,6 +4356,19 @@ static NSString* PESSizeText(unsigned long long n)
     [_heartButton setTitle:title forState:UIControlStateNormal];
     _heartButton.hidden = NO;
     _playersLabel.text = players > 0 ? [NSString stringWithFormat:@"👥 ผู้เล่น %ld คน", players] : @"";
+}
+
+- (void)openChat
+{
+    if (self.presentedViewController) return;
+    NSString* server = _statsURL.length ? _statsURL : [NSUserDefaults.standardUserDefaults stringForKey:@"stats_url"];
+    if (server.length == 0) {
+        _status.text = @"ต่ออินเทอร์เน็ตก่อน แล้วเปิดแชทอีกครั้ง";
+        _status.hidden = NO;
+        return;
+    }
+    [self presentViewController:[[PESChatViewController alloc] initWithServer:server device:PESKeyDeviceId()]
+                       animated:YES completion:nil];
 }
 
 - (void)postStats:(NSString*)path then:(void (^)(NSDictionary* st))done

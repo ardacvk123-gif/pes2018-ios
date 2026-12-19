@@ -33,3 +33,12 @@ In the D1 Console:
 - Free a key's devices (the holder changed phones): `DELETE FROM key_devices WHERE key = (SELECT id FROM keys WHERE name = 'holder name');`
 
 Offline, a key that passed the check in the last 7 days still plays.
+
+## Players' chat (GET/POST /chat)
+
+The launcher's floating 💬 opens a chat room that polls `GET /chat` every 4 s.
+Run the `chat` / `chat_bans` lines of `schema.sql` in the D1 Console and deploy
+`worker.js`. Moderation in the D1 Console:
+- Recent messages: `SELECT id, name, text, device, datetime(at/1000, 'unixepoch', '+7 hours') FROM chat ORDER BY id DESC LIMIT 50;`
+- Hide one: `UPDATE chat SET hidden = 1 WHERE id = 123;`
+- Block a device (and hide all it wrote): `INSERT OR IGNORE INTO chat_bans VALUES ('<device>'); UPDATE chat SET hidden = 1 WHERE device = '<device>';`

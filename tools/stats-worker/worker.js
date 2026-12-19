@@ -10,6 +10,31 @@
 //        revoked it (keys.revoked = 1) or it is already on max_devices other devices.
 const ID = /^[0-9a-f]{32}$/;
 const DEFAULT_MAX_DEVICES = 2;
+//   GET  /chat?after=<id>  -> { messages: [{ id, name, text, at }] } (the last 60 when after=0)
+//   POST /chat {"device":..,"name":..,"text":..} -> { ok, reason? }
+//        one message every 3 s per device; chat_bans blocks a device; chat.hidden hides one.
+
+async function readChat(db, url) {
+  const after = Math.max(0, parseInt(url.searchParams.get("after") || "0", 10) || 0);
+  const rows = after
+    ? await db.prepare("SELECT id, name, text, at FROM chat WHERE id > ? AND hidden = 0 ORDER BY id LIMIT 100").bind(after).all()
+    : await db.prepare("SELECT * FROM (SELECT id, name, text, at FROM chat WHERE hidden = 0 ORDER BY id DESC LIMIT 60) ORDER BY id").all();
+  return json({ messages: rows.results });
+}
+
+async function postChat(db, body) {
+  const device = typeof body.device === "string" ? body.device.toLowerCase() : "";
+  const name = typeof body.name === "string" ? body.name.trim().slice(0, 20) : "";
+  const text = typeof body.text === "string" ? body.text.trim().slice(0, 200) : "";
+  if (!ID.test(device) || name.length < 2 || !text) return json({ ok: false, reason: "bad" }, 400);
+  if (await db.prepare("SELECT 1 AS y FROM chat_bans WHERE device = ?").bind(device).first())
+    return json({ ok: false, reason: "banned" });
+  const now = Date.now();
+  const last = await db.prepare("SELECT MAX(at) AS t FROM chat WHERE device = ?").bind(device).first();
+  if (last && last.t && now - last.t < 3000) return json({ ok: false, reason: "slow" });
+  await db.prepare("INSERT INTO chat (device, name, text, at, hidden) VALUES (?, ?, ?, ?, 0)").bind(device, name, text, now).run();
+  return json({ ok: true });
+}
 
 async function checkKey(db, body) {
   const key = typeof body.key === "string" ? body.key.toLowerCase() : "";
@@ -55,6 +80,9 @@ export default {
     const { pathname } = new URL(request.url);
     try {
       if (request.method === "GET" && pathname === "/stats") return json(await stats(env.DB));
+      if (request.method === "GET" && pathname === "/chat") return await readChat(env.DB, new URL(request.url));
+      if (request.method === "POST" && pathname === "/chat")
+        return await postChat(env.DB, await request.json().catch(() => ({})));
       if (request.method === "POST" && pathname === "/key")
         return await checkKey(env.DB, await request.json().catch(() => ({})));
       if (request.method === "POST" && (pathname === "/open" || pathname === "/heart")) {
