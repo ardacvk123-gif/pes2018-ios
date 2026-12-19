@@ -6,6 +6,7 @@
 #include "crash.h"
 #include "kernel/kernel.h"
 #include <cstring>
+#include <cstdio>
 #include <string>
 #include "gpu/gpu.h"
 #include <atomic>
@@ -124,4 +125,81 @@ GUEST_HOOK(8242CCF8)
 {
     GUEST_ORIG(8242CCF8)(ctx, base);
     gpu::WaitAfterKick();
+}
+
+// The title's heap is dlmalloc (free is sub_825B9178: r3 the mstate, r4 the
+// block). With the Thai text and the Elite Soccer packs together, something
+// writes past the end of a block and the next free or malloc walks a broken
+// chunk header (a crash in free, or malloc looping for ever with the heap lock
+// held). Check each block as it is freed: its own header, and the header of the
+// block after it, which is where an overrun lands. When one is broken, log the
+// bytes around it once or a few times: the text that ran over is in there.
+namespace
+{
+    std::atomic<int> g_heapReports{ 0 };
+
+    void DumpGuestBytes(const char* what, uint32_t from, uint32_t length)
+    {
+        LOGW("heap-check: %s %08X..%08X", what, from, from + length);
+        for (uint32_t row = 0; row < length; row += 16)
+        {
+            char hex[16 * 3 + 1] = {}, text[17] = {};
+            for (uint32_t i = 0; i < 16; i++)
+            {
+                const uint8_t b = *GuestPtr<uint8_t>(from + row + i);
+                std::snprintf(hex + i * 3, 4, "%02X ", b);
+                text[i] = (b >= 0x20 && b < 0x7F) ? char(b) : '.';
+            }
+            LOGW("heap-check:   %08X  %s %s", from + row, hex, text);
+        }
+    }
+
+    bool PlausibleChunk(uint32_t head, uint32_t p)
+    {
+        const uint32_t size = head & ~7u;
+        return (head & 2) && size >= 16 && size < 0x10000000u && (size & 7) == 0
+            && uint64_t(p) + size < 0xFFFF0000ull;
+    }
+}
+
+GUEST_HOOK(825B9178)
+{
+    const uint32_t mem = ctx.r4.u32;
+    if (mem >= 0x10000 && mem < 0xFFFF0000u && g_heapReports.load(std::memory_order_relaxed) < 4)
+    {
+        const uint32_t p = mem - 8;
+        const uint32_t head = *GuestPtr<be32>(p + 4);
+        const char* problem = nullptr;
+        uint32_t next = 0;
+        if ((head & 3) == 0) {}   // a block the heap mapped on its own: no neighbour to check
+        else if (!PlausibleChunk(head, p)) problem = "the freed block's own header is broken";
+        else
+        {
+            next = p + (head & ~7u);
+            const uint32_t nextHead = *GuestPtr<be32>(next + 4);
+            // The block after an in-use block must say its predecessor is in use,
+            // and have a sane size unless it is the top chunk (any size is fine there).
+            if (!(nextHead & 1)) problem = "the next block says this one is free";
+            else if ((nextHead & ~7u) > 0x10000000u) problem = "the next block's size is broken";
+        }
+        if (problem && g_heapReports.fetch_add(1) < 4)
+        {
+            LOGW("heap-check: free(%08X) from %08X: %s (head %08X, mstate %08X)", mem, uint32_t(ctx.lr),
+                 problem, head, ctx.r3.u32);
+            char line[300]; int at = std::snprintf(line, sizeof line, "%08X", uint32_t(ctx.lr));
+            uint32_t frame = ctx.r1.u32;
+            for (int i = 0; i < 12 && frame; i++)
+            {
+                const uint32_t up = *GuestPtr<be32>(frame);
+                if (!up || up <= frame) break;
+                at += std::snprintf(line + at, sizeof line - at, " <- %08X", uint32_t(*GuestPtr<be32>(up - 8)));
+                frame = up;
+            }
+            LOGW("heap-check: callers %s", line);
+            DumpGuestBytes("before and at the freed block", p - 160, 192);
+            if (next && (head & ~7u) <= 4096)
+                DumpGuestBytes("the freed block's end and the next header", next - 64, 96);
+        }
+    }
+    GUEST_ORIG(825B9178)(ctx, base);
 }
