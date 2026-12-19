@@ -7,6 +7,7 @@
 #include "kernel/kernel.h"
 #include <cstring>
 #include <cstdio>
+#include <mutex>
 #include <string>
 #include "gpu/gpu.h"
 #include <atomic>
@@ -199,6 +200,40 @@ GUEST_HOOK(825B9178)
             DumpGuestBytes("before and at the freed block", p - 160, 192);
             if (next && (head & ~7u) <= 4096)
                 DumpGuestBytes("the freed block's end and the next header", next - 64, 96);
+        }
+    }
+    // The broken headers found so far hold a 24-byte object written at the
+    // very start of a block: something kept a pointer to memory that was
+    // freed and handed out again, and wrote through it later. Hold small
+    // blocks back for a while before they really go back to the heap
+    // (a quarantine), so a late write lands in memory nobody else owns.
+    // Up to 8192 blocks of at most 128 bytes: 1 MB of the heap at most.
+    {
+        constexpr size_t kHeld = 8192;
+        struct Held { uint32_t mstate, mem; };
+        static std::mutex lock;
+        static Held ring[kHeld];
+        static size_t count = 0, next = 0;
+        const uint32_t mem = ctx.r4.u32;
+        uint32_t head = 0;
+        if (mem >= 0x10000 && mem < 0xFFFF0000u) head = *GuestPtr<be32>(mem - 8 + 4);
+        const uint32_t size = head & ~7u;
+        if ((head & 3) == 3 && size >= 16 && size <= 128 + 8)
+        {
+            Held out{};
+            bool release = false;
+            {
+                std::lock_guard g(lock);
+                if (count == kHeld) { out = ring[next]; release = true; }
+                else count++;
+                ring[next] = { ctx.r3.u32, mem };
+                next = (next + 1) % kHeld;
+            }
+            static std::atomic<bool> said{ false };
+            if (!said.exchange(true)) LOGI("heap-check: holding small freed blocks back (%zu at a time)", kHeld);
+            if (!release) return;
+            ctx.r3.u64 = out.mstate;
+            ctx.r4.u64 = out.mem;
         }
     }
     GUEST_ORIG(825B9178)(ctx, base);
