@@ -7,6 +7,7 @@
 //     sig: <base64 ECDSA P-256 / SHA-256 signature of the first three lines>
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
+#import <CommonCrypto/CommonDigest.h>
 
 static NSString* const kPESKeyFileName = @"JPCPhone.key";
 static NSString* const kPESKeyPublic =
@@ -147,4 +148,94 @@ static inline BOOL PESSaveKeyCode(NSString* code, NSString** holder, NSString** 
     }
     [NSFileManager.defaultManager removeItemAtPath:tmp error:nil];
     return ok;
+}
+
+// ---- online key check (the stats worker's POST /key) --------------------------------
+// A key file can be copied to anyone, so PLAY also asks the owner's server whether this
+// key is still allowed and on how many devices it is used: the owner can revoke a key, and
+// each key works on a limited number of devices (2 unless the owner sets another number).
+
+// This device's id for the key check: random, kept in the Keychain so that deleting and
+// reinstalling the app does not make it a new device (and use up one of the key's places).
+static inline NSString* PESKeyDeviceId()
+{
+    NSDictionary* query = @{(id)kSecClass: (id)kSecClassGenericPassword,
+                            (id)kSecAttrService: @"pes18.key.device",
+                            (id)kSecAttrAccount: @"device",
+                            (id)kSecReturnData: @YES};
+    CFTypeRef found = NULL;
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &found) == errSecSuccess && found) {
+        NSString* id_ = [[NSString alloc] initWithData:(__bridge_transfer NSData*)found encoding:NSUTF8StringEncoding];
+        if (id_.length == 32) return id_;
+    }
+    NSString* id_ = [[[NSUUID UUID].UUIDString stringByReplacingOccurrencesOfString:@"-" withString:@""] lowercaseString];
+    NSDictionary* add = @{(id)kSecClass: (id)kSecClassGenericPassword,
+                          (id)kSecAttrService: @"pes18.key.device",
+                          (id)kSecAttrAccount: @"device",
+                          (id)kSecAttrAccessible: (id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+                          (id)kSecValueData: [id_ dataUsingEncoding:NSUTF8StringEncoding]};
+    SecItemDelete((__bridge CFDictionaryRef)@{(id)kSecClass: (id)kSecClassGenericPassword,
+                                              (id)kSecAttrService: @"pes18.key.device"});
+    SecItemAdd((__bridge CFDictionaryRef)add, NULL);
+    return id_;
+}
+
+// The valid key on the phone: its id (the first 32 hex digits of SHA-256 over its
+// signature, the same for every copy of that key) and its holder's name.
+static inline BOOL PESValidKeyId(NSString** keyId, NSString** holder)
+{
+    for (NSString* path in PESKeyCandidates()) {
+        NSString* h = nil;
+        if (!PESCheckKeyFileAt(path, &h, nil, NSDate.distantPast, nil)) continue;
+        NSString* text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+        for (NSString* line in [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+            NSString* t = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+            if (![t hasPrefix:@"sig: "]) continue;
+            NSData* sig = [[t substringFromIndex:5] dataUsingEncoding:NSUTF8StringEncoding];
+            unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+            CC_SHA256(sig.bytes, (CC_LONG)sig.length, digest);
+            NSMutableString* hex = [NSMutableString string];
+            for (int i = 0; i < 16; i++) [hex appendFormat:@"%02x", digest[i]];
+            if (keyId) *keyId = hex;
+            if (holder) *holder = h;
+            return YES;
+        }
+    }
+    return NO;
+}
+
+// Asks `server` (no trailing slash) about the key. `done` runs on the main queue with
+// 1 allowed, 0 refused (`why` says why, in Thai), -1 no answer, 2 the server has no key
+// check yet (an older worker): let it play.
+static inline void PESOnlineKeyCheck(NSString* server, NSString* keyId, NSString* holder,
+                                     void (^done)(int result, NSString* why))
+{
+    NSURL* url = [NSURL URLWithString:[server stringByAppendingString:@"/key"]];
+    if (!url) { done(-1, nil); return; }
+    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"POST";
+    request.timeoutInterval = 10;
+    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    request.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"key": keyId ?: @"", @"device": PESKeyDeviceId(),
+                                                                 @"name": holder ?: @""} options:0 error:nil];
+    NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    [[[NSURLSession sessionWithConfiguration:cfg] dataTaskWithRequest:request
+        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+        int result = -1;
+        NSString* why = nil;
+        const NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse*)response).statusCode : 0;
+        id obj = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        if (status == 404) result = 2;
+        else if ([obj isKindOfClass:NSDictionary.class] && obj[@"ok"]) {
+            result = [obj[@"ok"] boolValue] ? 1 : 0;
+            NSString* reason = [obj[@"reason"] isKindOfClass:NSString.class] ? obj[@"reason"] : @"";
+            if ([reason isEqualToString:@"revoked"])
+                why = @"กุญแจนี้ถูกยกเลิกแล้ว ติดต่อ JPCPhone เพื่อขอกุญแจใหม่";
+            else if ([reason isEqualToString:@"devices"])
+                why = [NSString stringWithFormat:@"กุญแจนี้ใช้ครบ %@ เครื่องแล้ว ใช้กับเครื่องอื่นเพิ่มไม่ได้ ติดต่อ JPCPhone",
+                       obj[@"max"] ?: @"2"];
+            else if (!result) why = @"เซิร์ฟเวอร์ไม่อนุญาตให้ใช้กุญแจนี้";
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ done(result, why); });
+    }] resume];
 }

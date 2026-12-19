@@ -1402,6 +1402,7 @@ static void PESStyleClose(UIButton* b)
     bool _pickingMods;
     bool _pickingKey;
     bool _swappingPage;   // a settings page is replacing another: show it without a slide
+    bool _keyOnlineChecked;  // set for the one PLAY that follows a passed online key check
     bool _keyTimeChecked;    // set for the one PLAY that follows a passed network-time check
     bool _pickingSaves;     // the document picker is choosing save / option files
     UIButton* _saveButton;  // "install save file" button on the launcher
@@ -2447,6 +2448,38 @@ static void PESStyleClose(UIButton* b)
         });
         return;
     }
+    if (!_keyOnlineChecked) {
+        // The owner's server says whether this key is still allowed here (revoked, or
+        // used on too many devices). Offline, a key checked in the last 7 days still plays.
+        NSString* keyId = nil, * holder = nil;
+        PESValidKeyId(&keyId, &holder);
+        NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+        NSString* server = _statsURL.length ? _statsURL : [ud stringForKey:@"stats_url"];
+        NSString* okKey = [@"key_online_ok_" stringByAppendingString:keyId ?: @""];
+        void (^go)(void) = ^{ self->_keyOnlineChecked = true; [self playGame]; };
+        void (^offline)(void) = ^{
+            NSDate* last = [ud objectForKey:okKey];
+            if ([last isKindOfClass:NSDate.class] && -[last timeIntervalSinceNow] < 7 * 86400) go();
+            else {
+                self->_status.text = @"ต่ออินเทอร์เน็ตก่อนเล่นครับ (ต้องตรวจกุญแจกับเซิร์ฟเวอร์อย่างน้อยทุก 7 วัน)";
+                self->_status.hidden = NO;
+            }
+        };
+        if (!keyId || server.length == 0) { offline(); return; }
+        _status.text = @"🔑 กำลังตรวจกุญแจกับเซิร์ฟเวอร์…";
+        _status.hidden = NO;
+        PESOnlineKeyCheck(server, keyId, holder, ^(int result, NSString* reason) {
+            if (result == 1 || result == 2) {
+                if (result == 1) [ud setObject:[NSDate date] forKey:okKey];
+                go();
+            } else if (result == 0) {
+                [ud removeObjectForKey:okKey];
+                [self askForKey:reason];
+            } else offline();
+        });
+        return;
+    }
+    _keyOnlineChecked = false;
     _keyTimeChecked = false;
     _playRequested = true;
     ApplyUserSettings(); // Apply the latest launcher choices before the renderer starts.
@@ -4342,6 +4375,7 @@ static NSString* PESSizeText(unsigned long long n)
                 }
                 if (!s || ![stats hasPrefix:@"https://"]) return;
                 s->_statsURL = [stats hasSuffix:@"/"] ? [stats substringToIndex:stats.length - 1] : stats;
+                [NSUserDefaults.standardUserDefaults setObject:s->_statsURL forKey:@"stats_url"];
                 [s postStats:@"/open" then:^(NSDictionary* st) { if (st) [weakSelf applyCommunityStats:st]; }];
             });
         }] resume];

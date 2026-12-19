@@ -5,7 +5,33 @@
 //   GET  /stats            -> { hearts, players, today }
 //   POST /open  {"id":..}  -> counts this device once ever and once a day
 //   POST /heart {"id":..}  -> one heart per device
+//   POST /key {"key":..,"device":..,"name":..} -> { ok, reason?, max? }
+//        whether a launcher key may play on this device: refused when the owner
+//        revoked it (keys.revoked = 1) or it is already on max_devices other devices.
 const ID = /^[0-9a-f]{32}$/;
+const DEFAULT_MAX_DEVICES = 2;
+
+async function checkKey(db, body) {
+  const key = typeof body.key === "string" ? body.key.toLowerCase() : "";
+  const device = typeof body.device === "string" ? body.device.toLowerCase() : "";
+  const name = typeof body.name === "string" ? body.name.slice(0, 80) : "";
+  if (!ID.test(key) || !ID.test(device)) return json({ error: "bad id" }, 400);
+  const now = Date.now();
+  await db.prepare("INSERT OR IGNORE INTO keys (id, name, revoked, max_devices, first) VALUES (?, ?, 0, ?, ?)")
+    .bind(key, name, DEFAULT_MAX_DEVICES, now).run();
+  const k = await db.prepare("SELECT revoked, max_devices FROM keys WHERE id = ?").bind(key).first();
+  if (k.revoked) return json({ ok: false, reason: "revoked" });
+  const known = await db.prepare("SELECT 1 AS y FROM key_devices WHERE key = ? AND device = ?").bind(key, device).first();
+  if (!known) {
+    const c = await db.prepare("SELECT COUNT(*) AS n FROM key_devices WHERE key = ?").bind(key).first();
+    if (c.n >= k.max_devices) return json({ ok: false, reason: "devices", max: k.max_devices });
+    await db.prepare("INSERT OR IGNORE INTO key_devices (key, device, first, last) VALUES (?, ?, ?, ?)")
+      .bind(key, device, now, now).run();
+  } else {
+    await db.prepare("UPDATE key_devices SET last = ? WHERE key = ? AND device = ?").bind(now, key, device).run();
+  }
+  return json({ ok: true });
+}
 
 async function stats(db) {
   const today = new Date().toISOString().slice(0, 10);
@@ -29,6 +55,8 @@ export default {
     const { pathname } = new URL(request.url);
     try {
       if (request.method === "GET" && pathname === "/stats") return json(await stats(env.DB));
+      if (request.method === "POST" && pathname === "/key")
+        return await checkKey(env.DB, await request.json().catch(() => ({})));
       if (request.method === "POST" && (pathname === "/open" || pathname === "/heart")) {
         const body = await request.json().catch(() => ({}));
         const id = typeof body.id === "string" ? body.id.toLowerCase() : "";
