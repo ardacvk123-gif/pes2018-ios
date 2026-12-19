@@ -10,29 +10,65 @@
 //        revoked it (keys.revoked = 1) or it is already on max_devices other devices.
 const ID = /^[0-9a-f]{32}$/;
 const DEFAULT_MAX_DEVICES = 2;
-//   GET  /chat?after=<id>  -> { messages: [{ id, name, text, at }] } (the last 60 when after=0)
-//   POST /chat {"device":..,"name":..,"text":..} -> { ok, reason? }
-//        one message every 3 s per device; chat_bans blocks a device; chat.hidden hides one.
+//   GET  /chat?after=<id>  -> { messages: [{ id, name, text, at, image }] } (the last 60 when after=0)
+//   POST /chat {"device":..,"name":..,"text":..,"image"?: base64 JPEG} -> { ok, reason? }
+//        one message every 3 s per device, one photo every 30 s; chat_bans blocks a device;
+//        chat.hidden hides one (and its photo).
+//   GET  /chat/img?id=<n>  -> the JPEG stored as chat_images.id = n
+const MAX_IMAGE = 300 * 1024;
+const IMAGE_EVERY = 30000;
 
 async function readChat(db, url) {
   const after = Math.max(0, parseInt(url.searchParams.get("after") || "0", 10) || 0);
   const rows = after
-    ? await db.prepare("SELECT id, name, text, at FROM chat WHERE id > ? AND hidden = 0 ORDER BY id LIMIT 100").bind(after).all()
-    : await db.prepare("SELECT * FROM (SELECT id, name, text, at FROM chat WHERE hidden = 0 ORDER BY id DESC LIMIT 60) ORDER BY id").all();
+    ? await db.prepare("SELECT id, name, text, at, image FROM chat WHERE id > ? AND hidden = 0 ORDER BY id LIMIT 100").bind(after).all()
+    : await db.prepare("SELECT * FROM (SELECT id, name, text, at, image FROM chat WHERE hidden = 0 ORDER BY id DESC LIMIT 60) ORDER BY id").all();
   return json({ messages: rows.results });
+}
+
+async function readImage(db, url) {
+  const id = parseInt(url.searchParams.get("id") || "0", 10) || 0;
+  const row = id && await db.prepare(
+    "SELECT i.data AS data FROM chat_images i JOIN chat c ON c.image = i.id WHERE i.id = ? AND c.hidden = 0").bind(id).first();
+  if (!row || !row.data) return json({ error: "not found" }, 404);
+  return new Response(new Uint8Array(row.data), {
+    headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" },
+  });
+}
+
+function decodeImage(b64) {
+  if (typeof b64 !== "string" || !b64) return null;
+  if (b64.length > Math.ceil(MAX_IMAGE / 3) * 4 + 8) return "big";
+  let bin;
+  try { bin = atob(b64); } catch { return "bad"; }
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return "bad";   // JPEG only
+  return bytes;
 }
 
 async function postChat(db, body) {
   const device = typeof body.device === "string" ? body.device.toLowerCase() : "";
   const name = typeof body.name === "string" ? body.name.trim().slice(0, 20) : "";
   const text = typeof body.text === "string" ? body.text.trim().slice(0, 200) : "";
-  if (!ID.test(device) || name.length < 2 || !text) return json({ ok: false, reason: "bad" }, 400);
+  const image = decodeImage(body.image);
+  if (image === "big") return json({ ok: false, reason: "big" }, 413);
+  if (image === "bad") return json({ ok: false, reason: "bad" }, 400);
+  if (!ID.test(device) || name.length < 2 || (!text && !image)) return json({ ok: false, reason: "bad" }, 400);
   if (await db.prepare("SELECT 1 AS y FROM chat_bans WHERE device = ?").bind(device).first())
     return json({ ok: false, reason: "banned" });
   const now = Date.now();
   const last = await db.prepare("SELECT MAX(at) AS t FROM chat WHERE device = ?").bind(device).first();
   if (last && last.t && now - last.t < 3000) return json({ ok: false, reason: "slow" });
-  await db.prepare("INSERT INTO chat (device, name, text, at, hidden) VALUES (?, ?, ?, ?, 0)").bind(device, name, text, now).run();
+  let imageId = null;
+  if (image) {
+    const li = await db.prepare("SELECT MAX(at) AS t FROM chat WHERE device = ? AND image IS NOT NULL").bind(device).first();
+    if (li && li.t && now - li.t < IMAGE_EVERY) return json({ ok: false, reason: "slow_image" });
+    const r = await db.prepare("INSERT INTO chat_images (data, at) VALUES (?, ?)").bind(image, now).run();
+    imageId = r.meta.last_row_id;
+  }
+  await db.prepare("INSERT INTO chat (device, name, text, at, hidden, image) VALUES (?, ?, ?, ?, 0, ?)")
+    .bind(device, name, text, now, imageId).run();
   return json({ ok: true });
 }
 
@@ -80,6 +116,7 @@ export default {
     const { pathname } = new URL(request.url);
     try {
       if (request.method === "GET" && pathname === "/stats") return json(await stats(env.DB));
+      if (request.method === "GET" && pathname === "/chat/img") return await readImage(env.DB, new URL(request.url));
       if (request.method === "GET" && pathname === "/chat") return await readChat(env.DB, new URL(request.url));
       if (request.method === "POST" && pathname === "/chat")
         return await postChat(env.DB, await request.json().catch(() => ({})));

@@ -1400,7 +1400,8 @@ static void PESStyleClose(UIButton* b)
     UIButton* _settingsButton;
     UIButton* _aboutButton;
     UIButton* _heartButton;    // ❤️ for the maker, counted by the stats worker
-    UIButton* _chatButton;     // floating 💬: the players' chat room (chat.mm)
+    UIButton* _chatButton;     // floating 💬: the players' chat room (chat.mm); the player can drag it
+    bool _chatDragging;
     UILabel* _playersLabel;    // how many devices have opened the app
     NSString* _statsURL;       // updates.json "stats_url" (a Cloudflare Worker)
     UILabel* _contactHint;     // "ติดต่อสอบถาม 👇" above the credit; both open contact_url
@@ -1576,6 +1577,7 @@ static void PESStyleClose(UIButton* b)
     _chatButton.layer.shadowRadius = 6;
     _chatButton.layer.shadowOffset = CGSizeMake(0, 2);
     [_chatButton addTarget:self action:@selector(openChat) forControlEvents:UIControlEventTouchUpInside];
+    [_chatButton addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(chatDragged:)]];
     [_launcher addSubview:_chatButton];
     _playersLabel = [UILabel new];
     _playersLabel.textAlignment = NSTextAlignmentRight;
@@ -1994,7 +1996,14 @@ static void PESStyleClose(UIButton* b)
     const CGFloat heartW = MIN(200.0 * scale, leftW * 0.42), heartH = 26.0 * scale;
     {
         const CGFloat chatD = 46.0 * scale;
-        _chatButton.frame = CGRectMake(w - safe.right - chatD - 14.0 * scale, h - safe.bottom - chatD - 10.0 * scale, chatD, chatD);
+        if (!_chatDragging) {
+            _chatButton.frame = CGRectMake(w - safe.right - chatD - 14.0 * scale, h - safe.bottom - chatD - 10.0 * scale, chatD, chatD);
+            // Where the player last dropped it, kept as fractions of the screen so it survives rotation.
+            NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+            if ([d objectForKey:@"chat_button_x"] && [d objectForKey:@"chat_button_y"])
+                _chatButton.center = [self chatButtonClamp:CGPointMake([d doubleForKey:@"chat_button_x"] * w,
+                                                                       [d doubleForKey:@"chat_button_y"] * h) snap:NO];
+        }
         _chatButton.layer.cornerRadius = chatD / 2.0;
         _chatButton.titleLabel.font = [UIFont systemFontOfSize:22.0 * scale];
         [_launcher bringSubviewToFront:_chatButton];
@@ -4356,6 +4365,43 @@ static NSString* PESSizeText(unsigned long long n)
     [_heartButton setTitle:title forState:UIControlStateNormal];
     _heartButton.hidden = NO;
     _playersLabel.text = players > 0 ? [NSString stringWithFormat:@"👥 ผู้เล่น %ld คน", players] : @"";
+}
+
+// Keeps the 💬 centre inside the safe area; snap pulls it to the nearer side edge.
+- (CGPoint)chatButtonClamp:(CGPoint)c snap:(BOOL)snap
+{
+    const CGRect b = _launcher.bounds;
+    const UIEdgeInsets safe = _launcher.safeAreaInsets;
+    const CGFloat r = _chatButton.bounds.size.width / 2.0, gap = 8.0;
+    const CGFloat minX = safe.left + r + gap, maxX = b.size.width - safe.right - r - gap;
+    const CGFloat minY = safe.top + r + gap, maxY = b.size.height - safe.bottom - r - gap;
+    if (snap) c.x = (c.x < CGRectGetMidX(b)) ? minX : maxX;
+    c.x = MAX(minX, MIN(maxX, c.x));
+    c.y = MAX(minY, MIN(maxY, c.y));
+    return c;
+}
+
+- (void)chatDragged:(UIPanGestureRecognizer*)pan
+{
+    UIView* host = _chatButton.superview;
+    if (pan.state == UIGestureRecognizerStateBegan) _chatDragging = true;
+    const CGPoint t = [pan translationInView:host];
+    _chatButton.center = CGPointMake(_chatButton.center.x + t.x, _chatButton.center.y + t.y);
+    [pan setTranslation:CGPointZero inView:host];
+    if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled ||
+        pan.state == UIGestureRecognizerStateFailed) {
+        const CGPoint end = [self chatButtonClamp:_chatButton.center snap:YES];
+        [UIView animateWithDuration:0.25 delay:0 usingSpringWithDamping:0.75 initialSpringVelocity:0.5
+                            options:UIViewAnimationOptionAllowUserInteraction
+                         animations:^{ self->_chatButton.center = end; } completion:nil];
+        const CGSize size = host.bounds.size;
+        if (size.width > 0 && size.height > 0) {
+            NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+            [d setDouble:end.x / size.width forKey:@"chat_button_x"];
+            [d setDouble:end.y / size.height forKey:@"chat_button_y"];
+        }
+        _chatDragging = false;
+    }
 }
 
 - (void)openChat
