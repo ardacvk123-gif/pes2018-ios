@@ -16,6 +16,7 @@
 #endif
 
 #include <array>
+#include <cstdio>
 #include <chrono>
 #include <mutex>
 
@@ -87,6 +88,27 @@ PPC_FUNC(__imp__XamInputGetKeystrokeEx)
     const bool any = requested == 0xFF;
     std::lock_guard held(g_lock);
     const auto now = std::chrono::steady_clock::now();
+    // Who polls for keys, and how often: logged every 5 s, so a log shows
+    // whether anything still asks for key presses during a cutscene.
+    {
+        static std::chrono::steady_clock::time_point windowStart = now;
+        static uint32_t callers[8] = {}, counts[8] = {};
+        const uint32_t lr = uint32_t(ctx.lr);
+        for (int i = 0; i < 8; i++)
+        {
+            if (callers[i] == lr) { counts[i]++; break; }
+            if (!callers[i]) { callers[i] = lr; counts[i] = 1; break; }
+        }
+        if (now - windowStart >= std::chrono::seconds(5))
+        {
+            char line[200]; int at = 0;
+            for (int i = 0; i < 8 && callers[i]; i++)
+                at += std::snprintf(line + at, sizeof line - at, " %08X x%u", callers[i], counts[i]);
+            LOGI("keys: polled in the last 5 s by%s", at ? line : " nobody");
+            for (int i = 0; i < 8; i++) callers[i] = counts[i] = 0;
+            windowStart = now;
+        }
+    }
     for (uint32_t user = any ? 0 : requested; user < (any ? 4u : requested + 1); user++)
     {
         android::input::Pad pad;

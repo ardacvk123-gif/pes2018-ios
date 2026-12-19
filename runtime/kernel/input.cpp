@@ -485,6 +485,10 @@ PPC_FUNC(__imp__XamInputGetState)
         }
 
         Latch& latch = g_latch[user & 3];
+        // Each change of the buttons the title reads this way, and who read
+        // them: cutscenes may poll the pad here rather than for key presses.
+        if (latch.buttons != pad.buttons)
+            LOGI("pad: user %u buttons %04X, read by %08X", user, pad.buttons, uint32_t(ctx.lr));
         const bool changed = latch.buttons != pad.buttons ||
                              std::memcmp(latch.triggers, triggers, sizeof triggers) != 0 ||
                              std::memcmp(latch.axes, axes, sizeof axes) != 0;
