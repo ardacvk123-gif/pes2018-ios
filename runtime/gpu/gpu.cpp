@@ -190,6 +190,10 @@ namespace
     // the ring consumer tied it to how long a frame took to draw -- and since
     // D3D9's swap bookkeeping and the title's own clock hang off it, the whole
     // simulation slowed with the frame rate.
+    // The blanks sent so far, always counted: g.vblanks is a diagnostics counter,
+    // compiled to nothing in a release build, and 30 fps pacing reads this one.
+    std::atomic<uint64_t> g_blankCount{ 0 };
+
     void VBlankWorker()
     {
         crash::RegisterThread("gpu vblank");
@@ -226,6 +230,7 @@ namespace
             next = (now - next > blank * 4) ? now + blank : next + blank;
 
             g.vblanks++;
+            g_blankCount.fetch_add(1, std::memory_order_relaxed);
             if (g.vblanks % 600 == 0)
             {
                 // Frames the title swapped per 600 blanks: 600 is 60 fps, 300 a
@@ -423,7 +428,7 @@ void gpu::WaitAfterKick()
 }
 
 uint64_t gpu::FrameCount() { return g.frames.load(std::memory_order_relaxed); }
-uint64_t gpu::BlankCount() { return g.vblanks.load(); }
+uint64_t gpu::BlankCount() { return g_blankCount.load(std::memory_order_relaxed); }
 
 void gpu::Report()
 {
