@@ -147,7 +147,7 @@ PPC_FUNC(__imp__VdSwap)
         dwords[i++] = fetch ? ((size >> 13) & 0x1FFF) + 1 : kDisplayHeight;
         while (i < kReservedDwords) dwords[i++] = kType2Nop;
     }
-    frame_rate::PaceSwap();
+    frame_rate::PaceSwap([] { return gpu::BlankCount(); });
     gpu::Swap();
     ctx.r3.u64 = 0;
 }

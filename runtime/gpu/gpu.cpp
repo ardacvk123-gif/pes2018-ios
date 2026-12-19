@@ -423,6 +423,7 @@ void gpu::WaitAfterKick()
 }
 
 uint64_t gpu::FrameCount() { return g.frames.load(std::memory_order_relaxed); }
+uint64_t gpu::BlankCount() { return g.vblanks.load(); }
 
 void gpu::Report()
 {

@@ -20,6 +20,8 @@ namespace gpu
     void Swap();
     // Frames the title has submitted (VdSwap calls).
     uint64_t FrameCount();
+    // Blanks the guest has been sent so far (the display's, at 60 Hz).
+    uint64_t BlankCount();
     // Swap packets the command processor has executed (FrameCount counts the
     // CPU's VdSwap calls).
     uint64_t SwapsExecuted();

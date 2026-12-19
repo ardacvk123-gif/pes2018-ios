@@ -26,19 +26,27 @@ namespace frame_rate
 
     // Under the console's 60 there is no present hook to take the title off the
     // blank (T_D3D_Present is not located for this title), so the limit is kept
-    // where the title submits a frame: VdSwap waits until a frame's length has
-    // passed since the last one. Called from the thread that swaps.
-    inline void PaceSwap()
+    // where the title submits a frame: VdSwap waits until enough of the guest's
+    // blanks have gone by since the last swap (two at 30). Counted in blanks,
+    // not on a clock of its own: a 33.3 ms clock beside the 16.7 ms blank
+    // drifted across it, and every so often a frame waited a blank too many
+    // (50 ms) and the next caught up (17 ms), a judder in a 30 fps match.
+    // `blanks` reads the guest's blank count. Called from the thread that swaps.
+    template<class Blanks>
+    inline void PaceSwap(Blanks blanks)
     {
         const uint32_t limit = Limit();
         if (limit == 0 || limit >= kConsole) return;
-        using clock = std::chrono::steady_clock;
-        static clock::time_point next{};
-        const auto now = clock::now();
-        const auto period = std::chrono::microseconds(1000000 / limit);
-        if (now < next) std::this_thread::sleep_until(next);
+        const uint64_t every = std::max<uint64_t>(1, (kConsole + limit / 2) / limit);
+        static uint64_t last = 0;
+        if (last)
+        {
+            const auto giveUp = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+            while (blanks() < last + every && std::chrono::steady_clock::now() < giveUp)
+                std::this_thread::sleep_for(std::chrono::microseconds(500));
+        }
         // A frame that ran long does not owe the ones it missed.
-        next = (now > next + period) ? now + period : next + period;
+        last = blanks();
     }
 
     // Frames are retired at the blank, one a blank, as on the console.
