@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cstdio>
 #include <mutex>
+#include <unordered_map>
 #include <string>
 #include "gpu/gpu.h"
 #include <atomic>
@@ -163,6 +164,46 @@ namespace
     }
 }
 
+// Small blocks get 8 spare bytes at their end, filled with a pattern, and
+// who asked for each one is remembered. A text that runs a few bytes past
+// its block (what the broken headers above showed: "_2" written over the next
+// header) lands in the spare bytes instead of the next block, and the free
+// below names the code that allocated the block it overran.
+namespace
+{
+    constexpr uint32_t kPad = 8;
+    constexpr uint8_t kPadByte = 0xFD;
+    constexpr uint32_t kPadUpTo = 64;
+    struct SmallBlock { uint32_t size, chunk, lr, lr2; };
+    std::mutex g_smallLock;
+    std::unordered_map<uint32_t, SmallBlock> g_small;
+    std::atomic<int> g_padReports{ 0 };
+}
+
+GUEST_HOOK(825B49C8)
+{
+    const uint32_t size = ctx.r4.u32;
+    const bool pad = size > 0 && size <= kPadUpTo;
+    const uint32_t lr = uint32_t(ctx.lr);
+    uint32_t lr2 = 0;
+    if (pad)
+    {
+        ctx.r4.u64 = size + kPad;
+        const uint32_t up = *GuestPtr<be32>(ctx.r1.u32);
+        if (up > ctx.r1.u32 && up < 0xFFFF0000u) lr2 = *GuestPtr<be32>(up - 8);
+    }
+    GUEST_ORIG(825B49C8)(ctx, base);
+    const uint32_t mem = ctx.r3.u32;
+    if (!pad || mem < 0x10000 || mem >= 0xFFFF0000u) return;
+    const uint32_t head = *GuestPtr<be32>(mem - 8 + 4);
+    if ((head & 3) == 0) return;
+    std::memset(GuestPtr<uint8_t>(mem + size), kPadByte, kPad);
+    static std::atomic<bool> said{ false };
+    if (!said.exchange(true)) LOGI("heap-check: blocks of up to %u bytes get %u spare bytes", kPadUpTo, kPad);
+    std::lock_guard g(g_smallLock);
+    g_small[mem] = { size, head & ~7u, lr, lr2 };
+}
+
 GUEST_HOOK(825B9178)
 {
     const uint32_t mem = ctx.r4.u32;
@@ -202,38 +243,30 @@ GUEST_HOOK(825B9178)
                 DumpGuestBytes("the freed block's end and the next header", next - 64, 96);
         }
     }
-    // The broken headers found so far hold a 24-byte object written at the
-    // very start of a block: something kept a pointer to memory that was
-    // freed and handed out again, and wrote through it later. Hold small
-    // blocks back for a while before they really go back to the heap
-    // (a quarantine), so a late write lands in memory nobody else owns.
-    // Up to 8192 blocks of at most 128 bytes: 1 MB of the heap at most.
+    // A padded block (see the malloc hook below): its 8 spare bytes must still
+    // hold the pattern written there when it was handed out.
     {
-        constexpr size_t kHeld = 8192;
-        struct Held { uint32_t mstate, mem; };
-        static std::mutex lock;
-        static Held ring[kHeld];
-        static size_t count = 0, next = 0;
         const uint32_t mem = ctx.r4.u32;
-        uint32_t head = 0;
-        if (mem >= 0x10000 && mem < 0xFFFF0000u) head = *GuestPtr<be32>(mem - 8 + 4);
-        const uint32_t size = head & ~7u;
-        if ((head & 3) == 3 && size >= 16 && size <= 128 + 8)
+        SmallBlock block{};
+        bool known = false;
         {
-            Held out{};
-            bool release = false;
+            std::lock_guard g(g_smallLock);
+            auto it = g_small.find(mem);
+            if (it != g_small.end()) { block = it->second; known = true; g_small.erase(it); }
+        }
+        if (known && mem >= 0x10000 && mem < 0xFFFF0000u &&
+            (uint32_t(*GuestPtr<be32>(mem - 8 + 4)) & ~7u) == block.chunk)
+        {
+            uint32_t ran = 0;
+            for (uint32_t i = 0; i < kPad; i++)
+                if (*GuestPtr<uint8_t>(mem + block.size + i) != kPadByte) ran = i + 1;
+            if (ran && g_padReports.fetch_add(1) < 8)
             {
-                std::lock_guard g(lock);
-                if (count == kHeld) { out = ring[next]; release = true; }
-                else count++;
-                ring[next] = { ctx.r3.u32, mem };
-                next = (next + 1) % kHeld;
+                LOGW("heap-check: a %u-byte block at %08X was written %u byte(s) past its end; "
+                     "allocated from %08X <- %08X, freed from %08X (mstate %08X)",
+                     block.size, mem, ran, block.lr, block.lr2, uint32_t(ctx.lr), ctx.r3.u32);
+                DumpGuestBytes("the block and its spare bytes", mem - 8, (block.size + kPad + 8 + 15) & ~15u);
             }
-            static std::atomic<bool> said{ false };
-            if (!said.exchange(true)) LOGI("heap-check: holding small freed blocks back (%zu at a time)", kHeld);
-            if (!release) return;
-            ctx.r3.u64 = out.mstate;
-            ctx.r4.u64 = out.mem;
         }
     }
     GUEST_ORIG(825B9178)(ctx, base);
