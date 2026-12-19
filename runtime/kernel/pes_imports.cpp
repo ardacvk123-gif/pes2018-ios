@@ -354,6 +354,30 @@ PPC_FUNC(__imp__RtlRaiseException)
     LOGW("RtlRaiseException: code %08X flags %08X at %08X (called from %08X by '%s') -- ignored",
          code, record ? Load32(record + 4) : 0, record ? Load32(record + 0x0C) : 0,
          uint32_t(ctx.lr), crash::CurrentThreadName());
+    // An MSVC C++ throw (E06D7363): name the thrown type from the ThrowInfo
+    // (params: magic, object, ThrowInfo; ThrowInfo+0x0C -> catchable types ->
+    // first type -> TypeDescriptor, its name at +8), and the guest callers,
+    // so a std::bad_alloc -- the title running out of its own heap -- shows.
+    if (code == 0xE06D7363 && Load32(record + 0x10) >= 3)
+    {
+        const uint32_t throwInfo = Load32(record + 0x14 + 8);
+        const uint32_t types = throwInfo ? Load32(throwInfo + 0x0C) : 0;
+        const uint32_t first = types && Load32(types) ? Load32(types + 4) : 0;
+        const uint32_t descriptor = first ? Load32(first + 4) : 0;
+        char line[300]; int at = std::snprintf(line, sizeof line, "%08X", uint32_t(ctx.lr));
+        uint32_t frame = ctx.r1.u32;
+        for (int i = 0; i < 12 && frame; i++)
+        {
+            auto* ptr = GuestPtr<be32>(frame);
+            if (!ptr) break;
+            const uint32_t next = uint32_t(*ptr);
+            if (!next || next <= frame) break;
+            at += std::snprintf(line + at, sizeof line - at, " <- %08X", uint32_t(*GuestPtr<be32>(next - 8)));
+            frame = next;
+        }
+        LOGW("RtlRaiseException: C++ throw of '%s' (object %08X), from %s",
+             descriptor ? GuestString(descriptor + 8, 80).c_str() : "?", Load32(record + 0x14 + 4), line);
+    }
 }
 
 PPC_FUNC(__imp__RtlCaptureContext) { (void)ctx; }
