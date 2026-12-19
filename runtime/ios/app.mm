@@ -19,6 +19,7 @@
 #import <GameController/GameController.h>
 #import <WebKit/WebKit.h>
 
+#include "../frame_rate.h"
 #include "../android/android.h"
 #include "../gpu/gpu.h"
 #include "../apu/audio.h"
@@ -92,6 +93,10 @@ namespace
             vk::renderer::SetThermalStatus(status);
         else
             vk::renderer::SetThermalStatus(0);
+        const bool hot = status >= 3 && [NSUserDefaults.standardUserDefaults boolForKey:@"thermal_protection"];
+        if (frame_rate::Hot().exchange(hot) != hot)
+            LOGW("ios: %s", hot ? "the phone is hot; holding the game to 30 fps until it cools"
+                                : "the phone has cooled; back to the chosen frame rate");
     }
 
     void ObserveThermalState()

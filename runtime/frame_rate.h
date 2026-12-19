@@ -8,6 +8,7 @@
 // limiter counts whole milliseconds a frame, so the rate it keeps is 1000
 // over a whole number: 120 gives 125, 144 gives 166.
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <thread>
@@ -32,10 +33,17 @@ namespace frame_rate
     // drifted across it, and every so often a frame waited a blank too many
     // (50 ms) and the next caught up (17 ms), a judder in a 30 fps match.
     // `blanks` reads the guest's blank count. Called from the thread that swaps.
+    // Set while the phone is hot (iOS thermal state serious or worse, with the
+    // launcher's heat protection on): a 60 fps game is held to 30 until it cools.
+    // A phone that throttles cannot keep 60 and swings between 30 and 60, which
+    // judders far more than a steady 30.
+    inline std::atomic<bool>& Hot() { static std::atomic<bool> hot{ false }; return hot; }
+
     template<class Blanks>
     inline void PaceSwap(Blanks blanks)
     {
-        const uint32_t limit = Limit();
+        uint32_t limit = Limit();
+        if ((limit == 0 || limit >= kConsole) && Hot().load(std::memory_order_relaxed)) limit = 30;
         if (limit == 0 || limit >= kConsole) return;
         const uint64_t every = std::max<uint64_t>(1, (kConsole + limit / 2) / limit);
         static uint64_t last = 0;
