@@ -1,8 +1,8 @@
 {
-  "latest_build": 1,
+  "latest_build": 67,
   "version": "1.0.0",
-  "notes": "",
-  "url": "",
+  "notes": "• แชท: ปุ่ม 💬 ลากย้ายได้ ส่งรูปได้ มีป้ายแจ้งเตือนข้อความใหม่ และบอกจำนวนคนออนไลน์\n• แก้โหลดแพทช์ไม่ได้ตอนเปิด VPN หรือแอปบล็อกโฆษณา\n• ปุ่มสนับสนุนผู้พัฒนา\n• จำนวนผู้เล่นย้ายมาอยู่เหนือปุ่มหัวใจ",
+  "url": "https://www.facebook.com/share/1QceqqpiMt/",
   "stats_url": "https://pes18-stats.nanthawatcharoenpon-nc.workers.dev",
   "contact_url": "https://www.facebook.com/share/1QceqqpiMt/",
   "donate_qr_url": "https://github.com/jamesmith97/pes2018-ios/releases/download/Patch-thai/donate-qr.jpg"
