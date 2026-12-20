@@ -405,6 +405,15 @@ PPC_FUNC(__imp__NetDll_XNetServerToInAddr)
     char line[96];
     std::snprintf(line, sizeof line, "XNetServerToInAddr %08x service %08x", ctx.r4.u32, ctx.r5.u32);
     kernel::ProbeLog(line);
+    if (kernel::OnlineProbe())
+    {
+        // The probe's stand-in title server: the address it is reached by is
+        // the address itself, so the title goes on to connect and the connect
+        // line in the log names the port.
+        if (auto* out = GuestPtr<be32>(ctx.r6.u32)) *out = ctx.r4.u32;
+        ctx.r3.u64 = 0;
+        return;
+    }
     ctx.r3.u64 = X_WSAENETDOWN;
 }
 PPC_FUNC(__imp__NetDll_XNetXnAddrToMachineId) { ctx.r3.u64 = X_WSAENETDOWN; }

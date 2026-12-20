@@ -1067,6 +1067,8 @@ namespace
     struct Enumerator : Object
     {
         uint32_t extra = 0;   // the caller's private block, XamCreateEnumeratorHandle's
+        uint32_t extraSize = 0;
+        uint32_t app = 0, openMessage = 0;   // what XamCreateEnumeratorHandle was asked to list
         std::vector<std::array<uint8_t, 0x134>> items;   // content packages still to hand out
         size_t next = 0;
         ~Enumerator() override { if (extra) kernel::FreeGuest(extra); }
@@ -1093,6 +1095,12 @@ namespace
 PPC_FUNC(__imp__XamCreateEnumeratorHandle)
 {
     const uint32_t handle = NewEnumerator(ctx.r7.u32);
+    if (auto enumerator = LookupHandleAs<Enumerator>(handle))
+    {
+        enumerator->extraSize = ctx.r7.u32;
+        enumerator->app = ctx.r4.u32;
+        enumerator->openMessage = ctx.r5.u32;
+    }
     if (auto* out = GuestPtr<be32>(ctx.r10.u32)) *out = handle;
     ctx.r3.u64 = handle ? X_ERROR_SUCCESS : X_ERROR_NOT_ENOUGH_MEMORY;
 }
@@ -1137,6 +1145,54 @@ PPC_FUNC(__imp__XamEnumerate)
 {
     auto enumerator = LookupHandleAs<Enumerator>(ctx.r3.u32);
     if (!enumerator) { ctx.r3.u64 = X_ERROR_INVALID_HANDLE; return; }
+    // Live's list of the title's own servers (XTitleServerCreateEnumerator):
+    // the probe logs what the title asked for and hands back one made-up
+    // server, so the title goes on to look it up and connect.
+    if (enumerator->app == 0xFC && enumerator->openMessage == 0x00058039)
+    {
+        if (enumerator->extra)
+        {
+            const uint8_t* q = GuestPtr<const uint8_t>(enumerator->extra);
+            std::string text, hex;
+            char b[4];
+            for (uint32_t i = 0; i < enumerator->extraSize && i < 0xD4; ++i)
+            {
+                text += (q[i] >= 32 && q[i] < 127) ? char(q[i]) : '.';
+                if (i < 32) { std::snprintf(b, sizeof b, "%02x", q[i]); hex += b; }
+            }
+            char line[400];
+            std::snprintf(line, sizeof line, "title servers asked (%u bytes, %u buffer): '%s' head %s",
+                          enumerator->extraSize, ctx.r6.u32, text.c_str(), hex.c_str());
+            kernel::ProbeLog(line);
+        }
+        if (kernel::OnlineProbe() && enumerator->next == 0 && ctx.r5.u32 && ctx.r6.u32 >= 0xD0)
+        {
+            // XTITLE_SERVER_INFO { IN_ADDR inaServer; DWORD dwFlags; CHAR szServerInfo[200]; }
+            uint8_t* item = GuestPtr<uint8_t>(ctx.r5.u32);
+            std::memset(item, 0, 0xD0);
+            *reinterpret_cast<be32*>(item + 0) = 0x0A7E0001;   // 10.126.0.1, a stand-in
+            if (enumerator->extra)
+                std::memcpy(item + 8, GuestPtr<const uint8_t>(enumerator->extra), std::min<uint32_t>(enumerator->extraSize, 200));
+            item[8 + 199] = 0;
+            enumerator->next = 1;
+            kernel::ProbeLog("title servers: answered one stand-in server 10.126.0.1");
+            if (const uint32_t overlapped = ctx.r8.u32)
+            {
+                CompleteOverlappedEx(overlapped, X_ERROR_SUCCESS, 1, 1);
+                ctx.r3.u64 = X_ERROR_IO_PENDING;
+                return;
+            }
+            if (auto* items = GuestPtr<be32>(ctx.r7.u32)) *items = 1;
+            ctx.r3.u64 = X_ERROR_SUCCESS;
+            return;
+        }
+    }
+    else
+    {
+        char line[96];
+        std::snprintf(line, sizeof line, "XamEnumerate app %02x message %08x", enumerator->app, enumerator->openMessage);
+        if (enumerator->app) kernel::ProbeLog(line);
+    }
     const uint32_t buffer = ctx.r5.u32, capacity = ctx.r6.u32 / kXContentDataSize;
     uint32_t given = 0;
     while (buffer && given < capacity && enumerator->next < enumerator->items.size())
