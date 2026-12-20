@@ -2078,9 +2078,11 @@ static void PESStyleClose(UIButton* b)
         _donateButton.layer.cornerRadius = donateH / 2.0;
     }
     _playersLabel.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightSemibold];
-    const CGFloat playersX = CGRectGetMaxX(credit.frame) + 8.0 * scale;
-    _playersLabel.frame = CGRectMake(playersX, version.frame.origin.y,
-                                     MAX(0.0, _heartButton.frame.origin.x - 8.0 * scale - playersX), 16.0 * scale);
+    // One line up, over the heart button and centred on it: the bottom line has
+    // no room left beside the credit once the heart's pill is there.
+    _playersLabel.textAlignment = NSTextAlignmentCenter;
+    _playersLabel.frame = CGRectMake(_heartButton.frame.origin.x, CGRectGetMinY(_heartButton.frame) - 20.0 * scale,
+                                     _heartButton.frame.size.width, 16.0 * scale);
 
     const CGFloat playW = MIN(250.0 * scale, leftW * 0.62);
     const CGFloat playH = (compact ? 46.0 : 54.0) * scale;
