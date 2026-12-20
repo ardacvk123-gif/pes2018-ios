@@ -14,9 +14,10 @@
 //
 // Every message the title sends is decoded and logged ("probe: gate <- ...").
 // CMD_GET_SVRLIST is answered with a list of servers that all point back here;
-// any other command gets { msgid, rqid, result: 0 }, so the log shows what the
-// title asks for next. The answers are guesses at the fields' types, to be
-// corrected from what the title does with them.
+// any other command gets { msgid, rqid, result: "NOERR" }, so the log shows what
+// the title asks for next. "result" is a string: the title's reply parser for
+// CMD_GET_SVRLIST (sub_83807248) copies it into a std::string; it read our first
+// guess, the integer 0, as nothing and stopped there.
 #include "gate_server.h"
 #include "kernel.h"
 #include "../guest.h"
@@ -325,7 +326,7 @@ namespace
             p.Map(5);
             p.Str("msgid"); p.Str(msgid);
             p.Str("rqid"); p.Int(rqid);
-            p.Str("result"); p.Int(0);
+            p.Str("result"); p.Str("NOERR");
             p.Str("server_num"); p.Int(int64_t(n));
             p.Str("svrlist"); p.Arr(n);
             for (size_t k = 0; k < n; k++)
@@ -344,7 +345,7 @@ namespace
             p.Map(3);
             p.Str("msgid"); p.Str(msgid);
             p.Str("rqid"); p.Int(rqid);
-            p.Str("result"); p.Int(0);
+            p.Str("result"); p.Str("NOERR");
         }
         const uint8_t* q = p.out.data();
         Value echo;
