@@ -419,7 +419,12 @@ PPC_FUNC(__imp__NetDll_XNetXnAddrToMachineId) { ctx.r3.u64 = X_WSAENETDOWN; }
 PPC_FUNC(__imp__NetDll_XNetQosServiceLookup)
 {
     auto* out = GuestPtr<be32>(ctx.r6.u32);
-    if (!online::Live() || !out) { ctx.r3.u64 = X_WSAENETDOWN; return; }
+    {
+        char line[96];
+        std::snprintf(line, sizeof line, "XNetQosServiceLookup flags %08x event %08x", ctx.r4.u32, ctx.r5.u32);
+        kernel::ProbeLog(line);
+    }
+    if (!(online::Live() || kernel::OnlineProbe()) || !out) { ctx.r3.u64 = X_WSAENETDOWN; return; }
     constexpr uint32_t kSize = 8 + 24;
     const uint32_t qos = kernel::AllocateGuest(kSize, 16);
     if (!qos) { ctx.r3.u64 = X_WSAENETDOWN; return; }
