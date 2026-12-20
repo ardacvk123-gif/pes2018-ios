@@ -28,6 +28,7 @@
 #include <array>
 #include <deque>
 #include <map>
+#include <set>
 #include <mutex>
 #include <random>
 #include <vector>
@@ -515,6 +516,15 @@ PPC_FUNC(__imp__NetDll_bind)
     ctx.r3.u64 = 0;
 }
 
+namespace
+{
+    // Probe sockets "connected" to a stand-in title server.
+    std::mutex g_probeLock;
+    std::set<uint32_t> g_probeSockets;
+    void ProbeConnected(uint32_t socket) { std::lock_guard g(g_probeLock); g_probeSockets.insert(socket); }
+    bool IsProbeSocket(uint32_t socket) { std::lock_guard g(g_probeLock); return g_probeSockets.count(socket) != 0; }
+}
+
 PPC_FUNC(__imp__NetDll_connect)
 {
     socket_t s = HostSocket(ctx.r4.u32);
@@ -527,7 +537,14 @@ PPC_FUNC(__imp__NetDll_connect)
         std::snprintf(line, sizeof line, "connect to %u.%u.%u.%u:%u", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255,
                       ntohs(addr.sin_port));
         kernel::ProbeLog(line);
-        if (kernel::OnlineProbe()) { t_lastError = 10061; ctx.r3.u64 = uint32_t(-1); return; }   // refused: no servers
+        if (kernel::OnlineProbe())
+        {
+            // A probe stand-in title server (10.126.x.x): the connection
+            // "succeeds" with nobody behind it, so the title goes on to send
+            // its first message, which NetDll_send logs.
+            if ((ip >> 16) == 0x0A7E) { ProbeConnected(ctx.r4.u32); ctx.r3.u64 = 0; return; }
+            t_lastError = 10061; ctx.r3.u64 = uint32_t(-1); return;   // refused: no servers
+        }
     }
     // Only the socket for Xbox Live's servers connects, and there are none.
     if (online::Get()) { t_lastError = 10061; ctx.r3.u64 = uint32_t(-1); return; }
@@ -691,4 +708,66 @@ PPC_FUNC(__imp__NetDll_inet_addr)
     // The guest wants network byte order as a big-endian word, the same byte
     // sequence -- swap so the be32 store puts it back.
     ctx.r3.u64 = __builtin_bswap32(network);
+}
+
+
+// ---- TCP: only the online probe uses these. Without it they answer as the
+// generated stubs did (0); with it, a socket connected to a stand-in title
+// server takes everything sent (logged in hex and text), never has anything to
+// read, and is always writable.
+
+// (xnc, socket, buffer, length, flags)
+PPC_FUNC(__imp__NetDll_send)
+{
+    const uint32_t socket = ctx.r4.u32, buffer = ctx.r5.u32, length = ctx.r6.u32;
+    if (!kernel::OnlineProbe() || !IsProbeSocket(socket)) { ctx.r3.u64 = 0; return; }
+    const uint8_t* p = GuestPtr<const uint8_t>(buffer);
+    std::string hex, text;
+    char b[4];
+    for (uint32_t i = 0; p && i < length && i < 512; ++i)
+    {
+        std::snprintf(b, sizeof b, "%02x", p[i]);
+        hex += b;
+        text += (p[i] >= 32 && p[i] < 127) ? char(p[i]) : '.';
+    }
+    std::string line = "send on socket " + std::to_string(socket) + ", " + std::to_string(length) + " bytes: " + hex;
+    kernel::ProbeLog(line.c_str());
+    line = "  as text: " + text;
+    kernel::ProbeLog(line.c_str());
+    ctx.r3.u64 = length;
+}
+
+// (xnc, socket, buffer, length, flags)
+PPC_FUNC(__imp__NetDll_recv)
+{
+    if (!kernel::OnlineProbe() || !IsProbeSocket(ctx.r4.u32)) { ctx.r3.u64 = 0; return; }
+    t_lastError = 10035;   // WSAEWOULDBLOCK: the stand-in never answers
+    ctx.r3.u64 = uint32_t(-1);
+}
+
+namespace
+{
+    // The console's fd_set: { u_int fd_count; SOCKET fd_array[64]; }, big-endian.
+    uint32_t FdCount(uint32_t set) { return set ? uint32_t(*GuestPtr<be32>(set)) : 0; }
+}
+
+// (xnc, nfds, readfds, writefds, exceptfds, timeout)
+PPC_FUNC(__imp__NetDll_select)
+{
+    if (!kernel::OnlineProbe()) { ctx.r3.u64 = 0; return; }
+    const uint32_t readfds = ctx.r5.u32, writefds = ctx.r6.u32, exceptfds = ctx.r7.u32;
+    if (readfds) *GuestPtr<be32>(readfds) = 0;
+    if (exceptfds) *GuestPtr<be32>(exceptfds) = 0;
+    ctx.r3.u64 = FdCount(writefds);
+}
+
+// (socket, set)
+PPC_FUNC(__imp__NetDll___WSAFDIsSet)
+{
+    const uint32_t socket = ctx.r3.u32, set = ctx.r4.u32;
+    const uint32_t count = std::min<uint32_t>(FdCount(set), 64);
+    uint32_t found = 0;
+    for (uint32_t i = 0; i < count && !found; ++i)
+        if (uint32_t(GuestPtr<be32>(set)[1 + i]) == socket) found = 1;
+    ctx.r3.u64 = found;
 }
