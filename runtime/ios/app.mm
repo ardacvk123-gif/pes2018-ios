@@ -38,6 +38,7 @@
 #import "remote_image.h"
 #import "license.h"
 #import "chat.h"
+#import "donate.h"
 
 #include <filesystem>
 #include <pthread.h>
@@ -1406,6 +1407,7 @@ static void PESStyleClose(UIButton* b)
     NSString* _statsURL;       // updates.json "stats_url" (a Cloudflare Worker)
     NSTimer* _presenceTimer;   // POST /ping every minute while the app is open (chat's online count)
     UILabel* _contactHint;     // "ติดต่อสอบถาม 👇" above the credit; both open contact_url
+    UIButton* _donateButton;   // "สนับสนุนผมได้ที่นี่ครับ": the owner's QR (donate_qr_url, donate.mm)
     UIButton* _modsButton;
     bool _playRequested;
     bool _pickingMods;
@@ -1531,6 +1533,19 @@ static void PESStyleClose(UIButton* b)
     [_contactHint addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(contactTapped)]];
     _contactHint.hidden = ![self contactURL];
     [_launcher addSubview:_contactHint];
+
+    _donateButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_donateButton setTitle:@"สนับสนุนผมได้ที่นี่ครับ ขอบคุณครับ❤️" forState:UIControlStateNormal];
+    [_donateButton setTitleColor:PESLime() forState:UIControlStateNormal];
+    _donateButton.backgroundColor = [UIColor colorWithRed:0.07 green:0.09 blue:0.08 alpha:0.85];
+    _donateButton.layer.borderWidth = 1;
+    _donateButton.layer.borderColor = [PESLime() colorWithAlphaComponent:0.6].CGColor;
+    _donateButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    _donateButton.titleLabel.minimumScaleFactor = 0.6;
+    _donateButton.contentEdgeInsets = UIEdgeInsetsMake(0, 10, 0, 10);
+    [_donateButton addTarget:self action:@selector(donateTapped) forControlEvents:UIControlEventTouchUpInside];
+    _donateButton.hidden = ![self donateURL];
+    [_launcher addSubview:_donateButton];
 
     // Memory-unlock status: whether the re-signed app kept the increased-memory
     // entitlement (4 GB phones crash at full time without it). Tapping it explains.
@@ -2023,6 +2038,14 @@ static void PESStyleClose(UIButton* b)
     const CGFloat hintW = ceil([_contactHint sizeThatFits:CGSizeMake(leftW, 16.0 * scale)].width);
     _contactHint.frame = CGRectMake(credit.frame.origin.x + MAX(0.0, (credit.frame.size.width - hintW) / 2.0),
                                     version.frame.origin.y - 17.0 * scale, hintW, 16.0 * scale);
+    // Left of the contact hint, above the version line.
+    {
+        _donateButton.titleLabel.font = [UIFont systemFontOfSize:MAX(9.0, 11.5 * scale) weight:UIFontWeightBold];
+        const CGFloat donateH = 26.0 * scale;
+        const CGFloat donateW = MIN(MAX(versionW, 160.0 * scale), MAX(0.0, _contactHint.frame.origin.x - leftX - 10.0 * scale));
+        _donateButton.frame = CGRectMake(leftX, version.frame.origin.y - donateH - 8.0 * scale, donateW, donateH);
+        _donateButton.layer.cornerRadius = donateH / 2.0;
+    }
     _playersLabel.font = [UIFont systemFontOfSize:MAX(8.0, 10.0 * scale) weight:UIFontWeightSemibold];
     const CGFloat playersX = CGRectGetMaxX(credit.frame) + 8.0 * scale;
     _playersLabel.frame = CGRectMake(playersX, version.frame.origin.y,
@@ -4459,6 +4482,11 @@ static NSString* PESSizeText(unsigned long long n)
                     else [ud removeObjectForKey:@"contact_url"];
                     const BOOL hide = ![s contactURL];
                     if (s->_contactHint.hidden != hide) { s->_contactHint.hidden = hide; [s.view setNeedsLayout]; }
+                    NSString* donate = [obj[@"donate_qr_url"] isKindOfClass:NSString.class] ? obj[@"donate_qr_url"] : nil;
+                    if ([donate hasPrefix:@"https://"]) [ud setObject:donate forKey:@"donate_qr_url"];
+                    else [ud removeObjectForKey:@"donate_qr_url"];
+                    const BOOL hideDonate = ![s donateURL];
+                    if (s->_donateButton.hidden != hideDonate) { s->_donateButton.hidden = hideDonate; [s.view setNeedsLayout]; }
                 }
                 if (!s || ![stats hasPrefix:@"https://"]) return;
                 s->_statsURL = [stats hasSuffix:@"/"] ? [stats substringToIndex:stats.length - 1] : stats;
@@ -4489,6 +4517,19 @@ static NSString* PESSizeText(unsigned long long n)
 {
     NSString* u = [NSUserDefaults.standardUserDefaults stringForKey:@"contact_url"];
     return [u hasPrefix:@"https://"] ? [NSURL URLWithString:u] : nil;
+}
+
+- (NSURL*)donateURL
+{
+    NSString* u = [NSUserDefaults.standardUserDefaults stringForKey:@"donate_qr_url"];
+    return [u hasPrefix:@"https://"] ? [NSURL URLWithString:u] : nil;
+}
+
+- (void)donateTapped
+{
+    NSURL* url = [self donateURL];
+    if (!url || self.presentedViewController) return;
+    [self presentViewController:[[PESDonateViewController alloc] initWithURL:url] animated:YES completion:nil];
 }
 
 // "by JPCPhone" / "👈 ติดต่อสอบถาม": open the owner's page (the Facebook app takes

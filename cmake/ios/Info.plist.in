@@ -59,6 +59,8 @@
     <key>GCSupportedGameControllers</key>
     <array><dict><key>ProfileName</key><string>ExtendedGamepad</string></dict></array>
     <key>UIApplicationSupportsIndirectInputEvents</key><true/>
+    <!-- The support QR's "บันทึกรูป" button saves the picture to Photos. -->
+    <key>NSPhotoLibraryAddUsageDescription</key><string>บันทึกรูป QR สนับสนุนผู้พัฒนาลงในอัลบั้ม</string>
     <!-- The scene lifecycle: iOS 27 will not launch an app built with its SDK
          without one. The delegate is set in code (PESAppDelegate). -->
     <key>UIApplicationSceneManifest</key>
