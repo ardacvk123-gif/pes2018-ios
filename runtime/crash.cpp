@@ -20,6 +20,8 @@
 #include <cstring>
 #include <thread>
 #include <chrono>
+#include <mutex>
+#include <unordered_map>
 #include "gpu/debug_watch.h"
 
 #ifndef _WIN32
@@ -626,6 +628,29 @@ static void DescribeGuestContext(const PPCContext& ctx, const uint8_t* base)
 
 extern "C" void PES17ReportBadIndirectCall(unsigned int guestAddress, const void* guestContext, const uint8_t* base)
 {
+#ifdef PES17_ANDROID
+    // Some of these are known and harmless to skip (83353368, a handler of the
+    // 83D5DE00 table, is called hundreds of times a second while the player drags
+    // a man on the formation screen). A full report with a symbolicated backtrace
+    // costs milliseconds, so that drag crawled. Report a target in full only the
+    // first few times, then once per 1000 calls.
+    {
+        static std::mutex lock;
+        static std::unordered_map<uint32_t, uint64_t> seen;
+        uint64_t n;
+        {
+            std::lock_guard g(lock);
+            n = ++seen[guestAddress];
+        }
+        if (n > 3)
+        {
+            if (n % 1000 == 0)
+                std::fprintf(stderr, "[W] indirect call to %08X skipped again (%llu times so far)\n", guestAddress,
+                             (unsigned long long)n);
+            return;
+        }
+    }
+#endif
     std::fprintf(stderr, "\n[W] ---- indirect call to %08X has no recompiled function ----\n", guestAddress);
     if (guestContext && base) DescribeGuestContext(*static_cast<const PPCContext*>(guestContext), base);
     if (guestAddress == 0)
