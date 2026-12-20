@@ -225,3 +225,52 @@ GUEST_HOOK(825B9178)
     }
     GUEST_ORIG(825B9178)(ctx, base);
 }
+
+// Online probe: the title's game-server traffic is Blowfish (tables at 83D85BF0).
+// sub_839DB290 is the key schedule (r3 the context, r4 the key, r5 its length),
+// sub_839DB9C8 encrypts (r3 context, r4 in, r5 out, r6 length) and sub_839DB858
+// decrypts with the same arguments. With "ทดสอบออนไลน์" on, log the key and the
+// plain bytes on both sides, so a stand-in server can be written from them.
+namespace
+{
+    void ProbeBytes(const char* what, uint32_t from, uint32_t length)
+    {
+        char line[1200];
+        const uint32_t shown = length > 512 ? 512 : length;
+        int at = std::snprintf(line, sizeof line, "%s, %u bytes: ", what, length);
+        for (uint32_t i = 0; i < shown && at < int(sizeof line) - 3; i++)
+            at += std::snprintf(line + at, sizeof line - at, "%02x", uint8_t(*GuestPtr<uint8_t>(from + i)));
+        kernel::ProbeLog(line);
+        at = std::snprintf(line, sizeof line, "  as text: ");
+        for (uint32_t i = 0; i < shown && at < int(sizeof line) - 2; i++)
+        {
+            const uint8_t c = *GuestPtr<uint8_t>(from + i);
+            line[at++] = (c >= 32 && c < 127) ? char(c) : '.';
+        }
+        line[at] = 0;
+        kernel::ProbeLog(line);
+    }
+}
+
+GUEST_HOOK(839DB290)
+{
+    if (kernel::OnlineProbe())
+    {
+        const uint32_t len = ctx.r5.u32;
+        ProbeBytes("blowfish key", ctx.r4.u32, len > 64 ? 64 : len);
+    }
+    GUEST_ORIG(839DB290)(ctx, base);
+}
+
+GUEST_HOOK(839DB9C8)
+{
+    if (kernel::OnlineProbe()) ProbeBytes("encrypt plain", ctx.r4.u32, ctx.r6.u32);
+    GUEST_ORIG(839DB9C8)(ctx, base);
+}
+
+GUEST_HOOK(839DB858)
+{
+    const uint32_t out = ctx.r5.u32, len = ctx.r6.u32;
+    GUEST_ORIG(839DB858)(ctx, base);
+    if (kernel::OnlineProbe()) ProbeBytes("decrypt plain", out, len);
+}
