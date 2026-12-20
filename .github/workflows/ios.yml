@@ -58,7 +58,7 @@ jobs:
       - name: Download ISO and extract default.xex
         env:
           ISO_URL: ${{ secrets.ISO_URL }}
-          EXPECTED_XEX_SHA256: "57185a354d728081f88675ffeee081e1e982c6ef7cd6369db3fd9abaf6e7cc72"
+          EXPECTED_XEX_SHA256: " 18d1e93ee219bd590b2558b6004b05785a36e3bcb01219ef0bccb4bab3552c5d"
         timeout-minutes: 45
         run: |
           [ -n "$ISO_URL" ] || { echo "::error::ISO_URL secret eklenmemis!"; exit 1; }
