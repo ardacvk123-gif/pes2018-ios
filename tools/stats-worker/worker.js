@@ -15,6 +15,10 @@ const DEFAULT_MAX_DEVICES = 2;
 //        one message every 3 s per device, one photo every 30 s; chat_bans blocks a device;
 //        chat.hidden hides one (and its photo).
 //   GET  /chat/img?id=<n>  -> the JPEG stored as chat_images.id = n
+//   POST /ping {"id":..}   -> { online }  the app sends this every minute while it is open
+//        (launcher or in a match); online = devices heard from in the last 2 minutes.
+//        GET /chat also returns online.
+const ONLINE_WINDOW = 120000;
 const MAX_IMAGE = 300 * 1024;
 const IMAGE_EVERY = 30000;
 
@@ -23,7 +27,23 @@ async function readChat(db, url) {
   const rows = after
     ? await db.prepare("SELECT id, name, text, at, image FROM chat WHERE id > ? AND hidden = 0 ORDER BY id LIMIT 100").bind(after).all()
     : await db.prepare("SELECT * FROM (SELECT id, name, text, at, image FROM chat WHERE hidden = 0 ORDER BY id DESC LIMIT 60) ORDER BY id").all();
-  return json({ messages: rows.results });
+  return json({ messages: rows.results, online: await online(db) });
+}
+
+async function online(db) {
+  const r = await db.prepare("SELECT COUNT(*) AS n FROM presence WHERE at > ?").bind(Date.now() - ONLINE_WINDOW).first();
+  return r ? r.n : 0;
+}
+
+async function ping(db, body) {
+  const id = typeof body.id === "string" ? body.id.toLowerCase() : "";
+  if (!ID.test(id)) return json({ error: "bad id" }, 400);
+  const now = Date.now();
+  await db.batch([
+    db.prepare("INSERT INTO presence (id, at) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at").bind(id, now),
+    db.prepare("DELETE FROM presence WHERE at < ?").bind(now - 86400000),
+  ]);
+  return json({ online: await online(db) });
 }
 
 async function readImage(db, url) {
@@ -120,6 +140,8 @@ export default {
       if (request.method === "GET" && pathname === "/chat") return await readChat(env.DB, new URL(request.url));
       if (request.method === "POST" && pathname === "/chat")
         return await postChat(env.DB, await request.json().catch(() => ({})));
+      if (request.method === "POST" && pathname === "/ping")
+        return await ping(env.DB, await request.json().catch(() => ({})));
       if (request.method === "POST" && pathname === "/key")
         return await checkKey(env.DB, await request.json().catch(() => ({})));
       if (request.method === "POST" && (pathname === "/open" || pathname === "/heart")) {

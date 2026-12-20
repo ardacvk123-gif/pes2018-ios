@@ -43,4 +43,5 @@ Run the `chat` / `chat_bans` lines of `schema.sql` in the D1 Console and deploy
 - Hide one: `UPDATE chat SET hidden = 1 WHERE id = 123;`
 - Block a device (and hide all it wrote): `INSERT OR IGNORE INTO chat_bans VALUES ('<device>'); UPDATE chat SET hidden = 1 WHERE device = '<device>';`
 - Photos: players can send one JPEG (resized to 800 px, at most ~250 KB) every 30 s. Hiding a message also stops its photo being served. To add photos to a database made before them, run once: `ALTER TABLE chat ADD COLUMN image INTEGER; CREATE TABLE IF NOT EXISTS chat_images (id INTEGER PRIMARY KEY AUTOINCREMENT, data BLOB, at INTEGER);`
+- Online count: the app posts `/ping` every minute while open; the chat title shows how many installs pinged in the last 2 minutes. Needs `CREATE TABLE IF NOT EXISTS presence (id TEXT PRIMARY KEY, at INTEGER);`
 - Delete the photos of hidden messages (frees space): `DELETE FROM chat_images WHERE id IN (SELECT image FROM chat WHERE hidden = 1 AND image IS NOT NULL);`

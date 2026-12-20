@@ -1404,6 +1404,7 @@ static void PESStyleClose(UIButton* b)
     bool _chatDragging;
     UILabel* _playersLabel;    // how many devices have opened the app
     NSString* _statsURL;       // updates.json "stats_url" (a Cloudflare Worker)
+    NSTimer* _presenceTimer;   // POST /ping every minute while the app is open (chat's online count)
     UILabel* _contactHint;     // "ติดต่อสอบถาม 👇" above the credit; both open contact_url
     UIButton* _modsButton;
     bool _playRequested;
@@ -4463,8 +4464,25 @@ static NSString* PESSizeText(unsigned long long n)
                 s->_statsURL = [stats hasSuffix:@"/"] ? [stats substringToIndex:stats.length - 1] : stats;
                 [NSUserDefaults.standardUserDefaults setObject:s->_statsURL forKey:@"stats_url"];
                 [s postStats:@"/open" then:^(NSDictionary* st) { if (st) [weakSelf applyCommunityStats:st]; }];
+                [s startPresence];
             });
         }] resume];
+}
+
+// Tells the worker this install is open, once a minute, in the launcher and in matches,
+// so the chat can show how many players are online. Skipped while in the background.
+- (void)startPresence
+{
+    if (_presenceTimer) return;
+    [self sendPresence];
+    _presenceTimer = [NSTimer timerWithTimeInterval:60.0 target:self selector:@selector(sendPresence) userInfo:nil repeats:YES];
+    [NSRunLoop.mainRunLoop addTimer:_presenceTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)sendPresence
+{
+    if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return;
+    [self postStats:@"/ping" then:nil];
 }
 
 - (NSURL*)contactURL

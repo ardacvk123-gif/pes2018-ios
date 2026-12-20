@@ -11,3 +11,5 @@ CREATE TABLE IF NOT EXISTS chat_bans (device TEXT PRIMARY KEY);
 -- Chat photos (POST /chat "image", GET /chat/img?id=). chat.image points here.
 -- A database made before photos existed also needs: ALTER TABLE chat ADD COLUMN image INTEGER;
 CREATE TABLE IF NOT EXISTS chat_images (id INTEGER PRIMARY KEY AUTOINCREMENT, data BLOB, at INTEGER);
+-- Who is online (POST /ping): one row per app install, refreshed every minute.
+CREATE TABLE IF NOT EXISTS presence (id TEXT PRIMARY KEY, at INTEGER);

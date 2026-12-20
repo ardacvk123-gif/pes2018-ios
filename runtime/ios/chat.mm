@@ -67,6 +67,7 @@ namespace
     NSCache<NSNumber*, UIImage*>* _images;
     NSMutableSet<NSNumber*>* _imageLoading;
     UILabel* _note;
+    UILabel* _online;
     NSTimer* _timer;
     bool _loading;
     NSLayoutConstraint* _bottom;
@@ -105,6 +106,12 @@ namespace
     title.textColor = UIColor.whiteColor;
     title.font = [UIFont systemFontOfSize:17 weight:UIFontWeightBold];
     [card addSubview:title];
+
+    _online = [UILabel new];
+    _online.translatesAutoresizingMaskIntoConstraints = NO;
+    _online.textColor = [UIColor colorWithWhite:1 alpha:0.7];
+    _online.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    [card addSubview:_online];
 
     UIButton* nameButton = [UIButton buttonWithType:UIButtonTypeSystem];
     nameButton.translatesAutoresizingMaskIntoConstraints = NO;
@@ -181,6 +188,8 @@ namespace
         [card.widthAnchor constraintEqualToAnchor:safe.widthAnchor multiplier:0.7],
         [title.topAnchor constraintEqualToAnchor:card.topAnchor constant:12],
         [title.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
+        [_online.leadingAnchor constraintEqualToAnchor:title.trailingAnchor constant:12],
+        [_online.lastBaselineAnchor constraintEqualToAnchor:title.lastBaselineAnchor],
         [close.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
         [close.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
         [nameButton.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
@@ -277,6 +286,9 @@ namespace
                 if (!s->_messages.count) s->_note.text = @"เชื่อมต่อแชทไม่ได้ ลองใหม่ภายหลัง";
                 return;
             }
+            id on = obj[@"online"];
+            if ([on isKindOfClass:NSNumber.class])
+                s->_online.text = [NSString stringWithFormat:@"🟢 ออนไลน์ %ld คน", MAX(1L, (long)[on longValue])];
             for (NSDictionary* m in list) {
                 if (![m isKindOfClass:NSDictionary.class]) continue;
                 const long long mid = [m[@"id"] longLongValue];
