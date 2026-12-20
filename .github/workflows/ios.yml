@@ -64,7 +64,7 @@ jobs:
           [ -n "$ISO_URL" ] || { echo "::error::ISO_URL secret eklenmemis!"; exit 1; }
           mkdir -p ../GAME ../ISO_WORK
           python3 -m pip install --user --break-system-packages -q gdown
-          python3 -m gdown --fuzzy "$ISO_URL" -O ../ISO_WORK/PES2018.iso
+          python3 -m gdown  "$ISO_URL" -O ../ISO_WORK/PES2018.iso
 
           [ -f ../ISO_WORK/PES2018.iso ] || { echo "::error::ISO indirilemedi!"; exit 1; }
           iso_size=$(stat -f%z ../ISO_WORK/PES2018.iso)
