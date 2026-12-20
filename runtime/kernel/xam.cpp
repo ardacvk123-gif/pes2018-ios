@@ -1165,9 +1165,10 @@ PPC_FUNC(__imp__XamEnumerate)
                           enumerator->extraSize, ctx.r6.u32, text.c_str(), hex.c_str());
             kernel::ProbeLog(line);
         }
-        // PES 2018 looks its servers up by name (szServerInfo): GATE, ACCOUNT
-        // and MENU, the names beside its gate-server settings in the binary.
-        static const char* const kServers[] = { "GATE", "ACCOUNT", "MENU" };
+        // PES 2018 sorts its servers by name (szServerInfo, at 82F14AB8): one
+        // named exactly "pes2018", ones named "pes_web", and ones whose name
+        // holds "pes_11vs11" (looked up later by a fuller name).
+        static const char* const kServers[] = { "pes2018", "pes_web", "pes_11vs11" };
         constexpr uint32_t kCount = 3;
         if (kernel::OnlineProbe() && enumerator->next == 0 && ctx.r5.u32 && ctx.r6.u32 >= 0xD0 * kCount)
         {
@@ -1180,7 +1181,7 @@ PPC_FUNC(__imp__XamEnumerate)
                 std::snprintf(reinterpret_cast<char*>(item + 8), 200, "%s", kServers[i]);
             }
             enumerator->next = kCount;
-            kernel::ProbeLog("title servers: answered GATE 10.126.0.1, ACCOUNT .2, MENU .3 (stand-ins)");
+            kernel::ProbeLog("title servers: answered pes2018 10.126.0.1, pes_web .2, pes_11vs11 .3 (stand-ins)");
             if (const uint32_t overlapped = ctx.r8.u32)
             {
                 CompleteOverlappedEx(overlapped, X_ERROR_SUCCESS, kCount, kCount);
