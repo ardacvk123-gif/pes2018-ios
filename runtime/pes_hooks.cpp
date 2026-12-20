@@ -6,6 +6,9 @@
 #include "crash.h"
 #include "kernel/kernel.h"
 #include "kernel/gate_server.h"
+#include "guest_memory.h"
+#include "run.h"
+#include <ppc_config.h>
 #include <cstring>
 #include <cstdio>
 #include <mutex>
@@ -254,4 +257,32 @@ GUEST_HOOK(839DB9C8)
             at += std::snprintf(line + at, sizeof line - at, "%02x", uint8_t(*GuestPtr<uint8_t>(out + i)));
         kernel::ProbeLog(line);
     }
+}
+
+// The handler table at 83D5DE00 (UI messages) points into the middle of
+// sub_83353288 at 83353368, which the function bounds left without a function
+// of its own, so the call was skipped with r3 still holding the message
+// pointer -- a "handled" answer the caller never meant. The formation screen
+// sends it hundreds of times a second while a man is dragged. The handler is
+// tiny: message ids 0x947, 0x92C, 0x92B, 0x4E6, 0x4E2 and 0x480 go on to
+// sub_833521E0 with r4 = 0x1D, every other id answers -4. Splitting the whole
+// table into functions (2c0e6fc) hung matches, so only this entry is filled.
+PPC_FUNC(pes_handler_83353368)
+{
+    const uint32_t id = uint16_t(*GuestPtr<be16>(ctx.r3.u32 + 8));
+    switch (id)
+    {
+    case 0x947: case 0x92C: case 0x92B: case 0x4E6: case 0x4E2: case 0x480:
+        ctx.r4.u64 = 0x1D;
+        sub_833521E0(ctx, base);
+        return;
+    default:
+        ctx.r3.s64 = -4;
+        return;
+    }
+}
+
+void pes17::FillHandlerSlots(uint8_t* base)
+{
+    *(PPCFunc**)(base + guest::FunctionSlotOffset(0x83353368u, uint32_t(PPC_CODE_BASE))) = pes_handler_83353368;
 }

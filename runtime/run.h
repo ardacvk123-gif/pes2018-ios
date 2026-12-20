@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 // The run itself, apart from how it was started.
 //
 // A desktop build's main() calls this and nothing else. Android has no main:
@@ -10,4 +11,6 @@ namespace pes17
     // argv is what the desktop build takes: nothing, `--install <image>`, or
     // the title's image and the game folder.
     int Run(int argc, char** argv);
+    // Function-table entries filled by hand (pes_hooks.cpp), after the generated ones.
+    void FillHandlerSlots(uint8_t* base);
 }

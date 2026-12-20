@@ -26,6 +26,7 @@
 #include <zlib.h>
 
 #include <cstdio>
+#include <ctime>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -339,6 +340,44 @@ namespace
                 p.Str("player_num"); p.Int(1);
                 p.Str("svrgid"); p.Int(int64_t(k + 1));
             }
+        }
+        else if (msgid == "CMD_GET_URLLIST")
+        {
+            // url_num (int), ulist [{ type, url }] (strings): no web pages.
+            p.Map(5);
+            p.Str("msgid"); p.Str(msgid);
+            p.Str("rqid"); p.Int(rqid);
+            p.Str("result"); p.Str("NOERR");
+            p.Str("url_num"); p.Int(0);
+            p.Str("ulist"); p.Arr(0);
+        }
+        else if (msgid == "CMD_GET_SVRVERSION")
+        {
+            // Every version is a string (parser sub_83805EE4-ish); answer with
+            // the title's own, so nothing looks out of date.
+            auto text = [&](const char* key, const char* fallback) {
+                const Value* v = message.Get(key);
+                return v && v->kind == Value::Str ? v->s : std::string(fallback);
+            };
+            p.Map(9);
+            p.Str("msgid"); p.Str(msgid);
+            p.Str("rqid"); p.Int(rqid);
+            p.Str("result"); p.Str("NOERR");
+            p.Str("version"); p.Str(text("patch_version", "1.00.00"));
+            p.Str("patch_version"); p.Str(text("patch_version", "1.00.00"));
+            p.Str("dlc_version"); p.Str(text("dlc_version", "3.00"));
+            p.Str("eula_version"); p.Str("1");
+            p.Str("eula_myclub_version"); p.Str("1");
+            p.Str("livedata_version"); p.Str(text("livedata_version", "0"));
+        }
+        else if (msgid == "CMD_GET_SVRTIME")
+        {
+            // date: an unsigned integer, taken as seconds since 1970.
+            p.Map(4);
+            p.Str("msgid"); p.Str(msgid);
+            p.Str("rqid"); p.Int(rqid);
+            p.Str("result"); p.Str("NOERR");
+            p.Str("date"); p.Int(int64_t(std::time(nullptr)));
         }
         else
         {

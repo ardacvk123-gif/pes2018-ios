@@ -239,6 +239,7 @@ int pes17::Run(int argc, char** argv)
     watchpoint::Install();
 
     size_t mapped = BuildFunctionTable();
+    FillHandlerSlots(guest::Base());
     LOGI("function table: %zu entries", mapped);
 
     crash::RegisterThread("main thread");
