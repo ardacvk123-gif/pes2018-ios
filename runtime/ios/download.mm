@@ -144,6 +144,7 @@ static NSURL *PESResumeDataURL(void) {
 // One-shot: when YES, skip the XDVDFS image check for this download (patch
 // archives are not Xbox ISOs). Reset to NO at the start of every download.
 @property(nonatomic) BOOL skipImageValidation;
+@property(nonatomic) BOOL receivedAny;   // any byte since this download started (stall watchdog)
 @end
 
 @implementation PESDownloadManager
@@ -406,8 +407,24 @@ static NSURL *PESResumeDataURL(void) {
                 self.task = [self.session downloadTaskWithRequest:request];
                 self.task.taskDescription = PESDownloadTaskTag(self.downloadIdentifier);
                 self.paused = NO;
+                self.receivedAny = NO;
 
                 [self.task resume];
+                // waitsForConnectivity lets a task wait forever when DNS never
+                // answers (DNS profiles that block GitHub's file servers): give
+                // up after 45 s without a single byte and say why.
+                NSURLSessionDownloadTask *started = self.task;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (generation != self.generation || self.task != started || !self.running || self.paused ||
+                        self.receivedAny) return;
+                    LOGW("download: no data after 45 s; giving up (DNS or VPN blocking the file server?)");
+                    [self ignoreDownloadTask:started];
+                    [started cancel];
+                    [self finish:nil digest:nil error:[self error:17 text:
+                        @"เชื่อมต่อเซิร์ฟเวอร์ไฟล์ไม่ได้ (45 วินาทีแล้วยังไม่ได้ข้อมูล)\n"
+                        @"ถ้าเครื่องติดโปรไฟล์ DNS (เช่น Security DNS DoH), VPN หรือแอปบล็อกโฆษณา ลองปิดชั่วคราว "
+                        @"หรือโหลดไฟล์ผ่าน Safari แล้วแชร์เข้าแอป"]];
+                });
         });
     });
 }
@@ -527,6 +544,7 @@ static NSURL *PESResumeDataURL(void) {
       didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten
  totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
     if (![self isCurrentDownloadTask:downloadTask]) return;
+    self.receivedAny = YES;
     if (totalBytesExpectedToWrite > (int64_t)kMaximumDownloadBytes ||
         totalBytesWritten > (int64_t)kMaximumDownloadBytes) {
         [downloadTask cancel];
