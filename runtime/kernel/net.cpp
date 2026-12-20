@@ -273,7 +273,7 @@ PPC_FUNC(__imp__NetDll_XNetGetTitleXnAddr)
     // NetDll entry points take the interface as r3.
     if (auto* addr = GuestPtr<XNADDR>(ctx.r4.u32)) kernel::TitleXnAddr(addr);
     ctx.r3.u64 = XNET_GET_XNADDR_STATIC | XNET_GET_XNADDR_ETHERNET |
-                 (online::Live() ? XNET_GET_XNADDR_GATEWAY | XNET_GET_XNADDR_DNS | XNET_GET_XNADDR_ONLINE : 0);
+                 (online::Live() || kernel::OnlineProbe() ? XNET_GET_XNADDR_GATEWAY | XNET_GET_XNADDR_DNS | XNET_GET_XNADDR_ONLINE : 0);
 }
 
 PPC_FUNC(__imp__XNetLogonGetTitleID) { ctx.r3.u64 = 0x41560817; }
@@ -399,7 +399,14 @@ PPC_FUNC(__imp__NetDll_XNetGetConnectStatus)  { ctx.r3.u64 = 2; }   // XNET_CONN
 PPC_FUNC(__imp__NetDll_XNetUnregisterInAddr)  { ctx.r3.u64 = 0; }
 
 // Xbox Live's own servers, which nothing here stands in for.
-PPC_FUNC(__imp__NetDll_XNetServerToInAddr)    { ctx.r3.u64 = X_WSAENETDOWN; }
+// (xnc, ina, serviceId, out): the title names a Live service by number.
+PPC_FUNC(__imp__NetDll_XNetServerToInAddr)
+{
+    char line[96];
+    std::snprintf(line, sizeof line, "XNetServerToInAddr %08x service %08x", ctx.r4.u32, ctx.r5.u32);
+    kernel::ProbeLog(line);
+    ctx.r3.u64 = X_WSAENETDOWN;
+}
 PPC_FUNC(__imp__NetDll_XNetXnAddrToMachineId) { ctx.r3.u64 = X_WSAENETDOWN; }
 
 // (xnet, flags, event, XNQOS** out). Signed in to Live, the title measures its
@@ -500,6 +507,14 @@ PPC_FUNC(__imp__NetDll_connect)
     sockaddr_in addr{};
     if (s == socket_t(INVALID_SOCKET) || !ReadSockAddr(ctx.r5.u32, addr))
     { t_lastError = 10022; ctx.r3.u64 = uint32_t(-1); return; }
+    {
+        const uint32_t ip = ntohl(addr.sin_addr.s_addr);
+        char line[96];
+        std::snprintf(line, sizeof line, "connect to %u.%u.%u.%u:%u", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255,
+                      ntohs(addr.sin_port));
+        kernel::ProbeLog(line);
+        if (kernel::OnlineProbe()) { t_lastError = 10061; ctx.r3.u64 = uint32_t(-1); return; }   // refused: no servers
+    }
     // Only the socket for Xbox Live's servers connects, and there are none.
     if (online::Get()) { t_lastError = 10061; ctx.r3.u64 = uint32_t(-1); return; }
     ctx.r3.u64 = ::connect(s, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0 ? 0 : uint32_t(-1);

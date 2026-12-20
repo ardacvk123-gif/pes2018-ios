@@ -425,7 +425,8 @@ namespace
         const char* optionalKeys[] = { "PES17_UPSCALER", "PES17_SCALE", "PES17_FPS_LIMIT",
                                          "PES17_DYNAMIC_SCALE", "PES17_HEAT_SCALE", "PES17_LOAD_SCALE", "PES17_SCENE_SCALE", "PES17_NO_CROWD",
                                          "PES17_NO_MSAA", "PES17_MSAA", "PES17_BC_ASTC",
-                                         "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT", "PES17_FRAMEGEN" };
+                                         "PES17_TEXTURE_STORE", "PES17_TEXTURE_STORE_MB", "PES17_ASPECT", "PES17_FRAMEGEN",
+                                         "PES18_ONLINE_PROBE" };
         for (const char* key : optionalKeys) unsetenv(key);
         // Settings.bundle's DefaultValues only reach NSUserDefaults once the
         // page has been opened, so the same defaults are registered here.
@@ -560,6 +561,8 @@ namespace
         NSString* aa = [d stringForKey:@"aa_level"] ?: ([d boolForKey:@"msaa"] ? @"on" : @"off");
         setenv("PES17_NO_MSAA", [aa isEqualToString:@"off"] ? "1" : "0", 0);
         if ([aa isEqualToString:@"4"]) setenv("PES17_MSAA", "4", 0);
+        // Online test: report Live sign-in and log the title's server calls (kernel/net_probe.cpp).
+        if ([d boolForKey:@"online_probe"]) setenv("PES18_ONLINE_PROBE", "1", 0);
         // Thermal protection is user-controllable in Settings.bundle.
         // When disabled, do not feed a non-nominal thermal status to the renderer.
         if ([d boolForKey:@"thermal_protection"])
@@ -3723,6 +3726,9 @@ static NSString* PESSizeText(unsigned long long n)
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
+            @{@"key":@"online_probe", @"title":@"ทดสอบออนไลน์ (เก็บ log)", @"options":@[
+                @{@"title":@"ปิด · เล่นปกติ", @"value":@NO},
+                @{@"title":@"เปิด · ให้เกมลองต่อเซิร์ฟเวอร์ แล้วเก็บ log", @"value":@YES}]},
             @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"show_ball", @"title":@"ปุ่มลูกบอลลอย ⚽", @"options":@[
@@ -3967,6 +3973,9 @@ static NSString* PESSizeText(unsigned long long n)
             @{@"key":@"thermal_protection", @"title":@"ระบบป้องกันความร้อนอัตโนมัติ", @"options":@[
                 @{@"title":@"เปิด · ลดภาระเมื่อเครื่องร้อน", @"value":@YES},
                 @{@"title":@"ปิด · ใช้ค่ากราฟิกตามปกติ", @"value":@NO}]},
+            @{@"key":@"online_probe", @"title":@"ทดสอบออนไลน์ (เก็บ log)", @"options":@[
+                @{@"title":@"ปิด · เล่นปกติ", @"value":@NO},
+                @{@"title":@"เปิด · ให้เกมลองต่อเซิร์ฟเวอร์ แล้วเก็บ log", @"value":@YES}]},
             @{@"key":@"show_fps", @"title":@"แสดง FPS", @"options":@[
                 @{@"title":@"เปิด", @"value":@YES}, @{@"title":@"ปิด", @"value":@NO}]},
             @{@"key":@"show_ball", @"title":@"ปุ่มลูกบอลลอย ⚽", @"options":@[

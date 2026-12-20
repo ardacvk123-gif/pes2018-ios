@@ -146,6 +146,11 @@ namespace kernel
     // XNetInAddrToXnAddr names for a player the title did not look up itself.
     void NoteSessionId(const void* id8);
 
+    // PES18_ONLINE_PROBE=1: report the player signed in to Live and log what the
+    // title then asks of the network (net_probe.cpp). ProbeLog is capped.
+    bool OnlineProbe();
+    void ProbeLog(const char* what);
+
     // Called by generated stubs; logs the first hit and counts the rest.
     void Unimplemented(const char* name);
 

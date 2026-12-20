@@ -140,7 +140,7 @@ namespace
         {
             static std::once_flag inherited;
             std::call_once(inherited, InheritOfflineStats);
-            const bool live = online::Live();
+            const bool live = online::Live() || kernel::OnlineProbe();
             who.state = live ? kSignedInToLive : kSignedInLocally;
             who.offline = LocalXuid();
             who.online = live ? LocalOnlineXuid() : 0;
