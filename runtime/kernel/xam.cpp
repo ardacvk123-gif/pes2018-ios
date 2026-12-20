@@ -1165,24 +1165,29 @@ PPC_FUNC(__imp__XamEnumerate)
                           enumerator->extraSize, ctx.r6.u32, text.c_str(), hex.c_str());
             kernel::ProbeLog(line);
         }
-        if (kernel::OnlineProbe() && enumerator->next == 0 && ctx.r5.u32 && ctx.r6.u32 >= 0xD0)
+        // PES 2018 looks its servers up by name (szServerInfo): GATE, ACCOUNT
+        // and MENU, the names beside its gate-server settings in the binary.
+        static const char* const kServers[] = { "GATE", "ACCOUNT", "MENU" };
+        constexpr uint32_t kCount = 3;
+        if (kernel::OnlineProbe() && enumerator->next == 0 && ctx.r5.u32 && ctx.r6.u32 >= 0xD0 * kCount)
         {
             // XTITLE_SERVER_INFO { IN_ADDR inaServer; DWORD dwFlags; CHAR szServerInfo[200]; }
-            uint8_t* item = GuestPtr<uint8_t>(ctx.r5.u32);
-            std::memset(item, 0, 0xD0);
-            *reinterpret_cast<be32*>(item + 0) = 0x0A7E0001;   // 10.126.0.1, a stand-in
-            if (enumerator->extra)
-                std::memcpy(item + 8, GuestPtr<const uint8_t>(enumerator->extra), std::min<uint32_t>(enumerator->extraSize, 200));
-            item[8 + 199] = 0;
-            enumerator->next = 1;
-            kernel::ProbeLog("title servers: answered one stand-in server 10.126.0.1");
+            for (uint32_t i = 0; i < kCount; ++i)
+            {
+                uint8_t* item = GuestPtr<uint8_t>(ctx.r5.u32 + i * 0xD0);
+                std::memset(item, 0, 0xD0);
+                *reinterpret_cast<be32*>(item + 0) = 0x0A7E0001 + i;   // 10.126.0.1.. stand-ins
+                std::snprintf(reinterpret_cast<char*>(item + 8), 200, "%s", kServers[i]);
+            }
+            enumerator->next = kCount;
+            kernel::ProbeLog("title servers: answered GATE 10.126.0.1, ACCOUNT .2, MENU .3 (stand-ins)");
             if (const uint32_t overlapped = ctx.r8.u32)
             {
-                CompleteOverlappedEx(overlapped, X_ERROR_SUCCESS, 1, 1);
+                CompleteOverlappedEx(overlapped, X_ERROR_SUCCESS, kCount, kCount);
                 ctx.r3.u64 = X_ERROR_IO_PENDING;
                 return;
             }
-            if (auto* items = GuestPtr<be32>(ctx.r7.u32)) *items = 1;
+            if (auto* items = GuestPtr<be32>(ctx.r7.u32)) *items = kCount;
             ctx.r3.u64 = X_ERROR_SUCCESS;
             return;
         }
