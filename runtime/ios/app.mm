@@ -1406,6 +1406,10 @@ static void PESStyleClose(UIButton* b)
     UIButton* _heartButton;    // ❤️ for the maker, counted by the stats worker
     UIButton* _chatButton;     // floating 💬: the players' chat room (chat.mm); the player can drag it
     bool _chatDragging;
+    UILabel* _chatBadge;       // red count of unread chat messages on the 💬
+    UILabel* _chatToast;       // the newest unread message, shown for a few seconds
+    NSTimer* _chatTimer;       // checks the chat every 20 s while the launcher shows
+    bool _chatChecking;
     UILabel* _playersLabel;    // how many devices have opened the app
     NSString* _statsURL;       // updates.json "stats_url" (a Cloudflare Worker)
     NSTimer* _presenceTimer;   // POST /ping every minute while the app is open (chat's online count)
@@ -1598,6 +1602,29 @@ static void PESStyleClose(UIButton* b)
     [_chatButton addTarget:self action:@selector(openChat) forControlEvents:UIControlEventTouchUpInside];
     [_chatButton addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(chatDragged:)]];
     [_launcher addSubview:_chatButton];
+    _chatBadge = [UILabel new];
+    _chatBadge.backgroundColor = UIColor.systemRedColor;
+    _chatBadge.textColor = UIColor.whiteColor;
+    _chatBadge.textAlignment = NSTextAlignmentCenter;
+    _chatBadge.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
+    _chatBadge.clipsToBounds = YES;
+    _chatBadge.hidden = YES;
+    _chatBadge.userInteractionEnabled = NO;
+    [_chatButton addSubview:_chatBadge];
+    _chatToast = [UILabel new];
+    _chatToast.backgroundColor = [UIColor colorWithRed:0.07 green:0.09 blue:0.08 alpha:0.95];
+    _chatToast.textColor = UIColor.whiteColor;
+    _chatToast.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    _chatToast.layer.borderWidth = 1;
+    _chatToast.layer.borderColor = PESLime().CGColor;
+    _chatToast.layer.cornerRadius = 12;
+    _chatToast.clipsToBounds = YES;
+    _chatToast.alpha = 0;
+    _chatToast.userInteractionEnabled = YES;
+    [_chatToast addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openChat)]];
+    [_launcher addSubview:_chatToast];
+    _chatTimer = [NSTimer timerWithTimeInterval:20.0 target:self selector:@selector(checkChat) userInfo:nil repeats:YES];
+    [NSRunLoop.mainRunLoop addTimer:_chatTimer forMode:NSRunLoopCommonModes];
     _playersLabel = [UILabel new];
     _playersLabel.textAlignment = NSTextAlignmentRight;
     _playersLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.6];
@@ -2024,6 +2051,7 @@ static void PESStyleClose(UIButton* b)
                                                                        [d doubleForKey:@"chat_button_y"] * h) snap:NO];
         }
         _chatButton.layer.cornerRadius = chatD / 2.0;
+        [self layoutChatBadge];
         _chatButton.titleLabel.font = [UIFont systemFontOfSize:22.0 * scale];
         [_launcher bringSubviewToFront:_chatButton];
     }
@@ -4437,9 +4465,97 @@ static NSString* PESSizeText(unsigned long long n)
     }
 }
 
+- (void)layoutChatBadge
+{
+    const CGFloat d = 20.0;
+    const CGFloat w = MAX(d, ceil([_chatBadge sizeThatFits:CGSizeMake(60, d)].width) + 10.0);
+    _chatBadge.frame = CGRectMake(_chatButton.bounds.size.width - w + 6.0, -6.0, w, d);
+    _chatBadge.layer.cornerRadius = d / 2.0;
+}
+
+// While the launcher shows, asks the chat for messages newer than the last one
+// read (chat_last_seen, kept by chat.mm), and puts their count on the 💬 with
+// the newest one in a toast. The player's own messages don't count.
+- (void)checkChat
+{
+    if (_chatChecking || !_launcher || _launcher.hidden || self.presentedViewController ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    NSString* server = _statsURL.length ? _statsURL : [NSUserDefaults.standardUserDefaults stringForKey:@"stats_url"];
+    if (!server.length) return;
+    NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+    const long long seen = (long long)[ud doubleForKey:@"chat_last_seen"];
+    NSURL* url = [NSURL URLWithString:[NSString stringWithFormat:@"%@/chat?after=%lld", server, seen]];
+    if (!url) return;
+    _chatChecking = true;
+    NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.timeoutIntervalForRequest = 8;
+    __weak PESViewController* weakSelf = self;
+    [[[NSURLSession sessionWithConfiguration:cfg] dataTaskWithURL:url
+        completionHandler:^(NSData* data, NSURLResponse*, NSError* error) {
+        id obj = (data && !error) ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PESViewController* s = weakSelf;
+            if (!s) return;
+            s->_chatChecking = false;
+            NSArray* list = [obj isKindOfClass:NSDictionary.class] ? obj[@"messages"] : nil;
+            if (![list isKindOfClass:NSArray.class] || !list.count) return;
+            long long newest = seen;
+            NSDictionary* last = nil;
+            NSInteger unread = 0;
+            NSString* me = [ud stringForKey:@"chat_name"];
+            for (NSDictionary* m in list) {
+                if (![m isKindOfClass:NSDictionary.class]) continue;
+                newest = MAX(newest, [m[@"id"] longLongValue]);
+                if (me.length && [m[@"name"] isEqual:me]) continue;
+                unread++;
+                last = m;
+            }
+            if (seen == 0) {   // first check on this phone: start counting from now
+                [ud setDouble:(double)newest forKey:@"chat_last_seen"];
+                return;
+            }
+            if (!unread) { [ud setDouble:(double)newest forKey:@"chat_last_seen"]; return; }
+            [s showChatUnread:unread newest:last];
+        });
+    }] resume];
+}
+
+- (void)showChatUnread:(NSInteger)unread newest:(NSDictionary*)m
+{
+    _chatBadge.text = unread > 99 ? @"99+" : [NSString stringWithFormat:@"%ld", (long)unread];
+    const BOOL wasHidden = _chatBadge.hidden;
+    _chatBadge.hidden = NO;
+    [self layoutChatBadge];
+    if (!m) return;
+    NSString* name = [m[@"name"] isKindOfClass:NSString.class] ? m[@"name"] : @"";
+    NSString* text = [m[@"text"] isKindOfClass:NSString.class] ? m[@"text"] : @"";
+    if (!text.length && [m[@"image"] isKindOfClass:NSNumber.class]) text = @"📷 ส่งรูป";
+    NSString* key = [NSString stringWithFormat:@"%@", m[@"id"]];
+    if (!wasHidden && [_chatToast.accessibilityIdentifier isEqual:key]) return;   // already shown
+    _chatToast.accessibilityIdentifier = key;
+    _chatToast.text = [NSString stringWithFormat:@"   💬 %@: %@   ", name, text];
+    const CGRect b = _launcher.bounds;
+    const CGFloat maxW = MIN(b.size.width * 0.6, 420.0);
+    const CGSize fit = [_chatToast sizeThatFits:CGSizeMake(maxW, 30)];
+    const CGFloat w = MIN(maxW, fit.width), h = 30.0;
+    CGFloat x = _chatButton.center.x < CGRectGetMidX(b) ? CGRectGetMaxX(_chatButton.frame) + 8.0
+                                                         : _chatButton.frame.origin.x - 8.0 - w;
+    x = MAX(_launcher.safeAreaInsets.left + 4.0, MIN(b.size.width - w - 4.0, x));
+    _chatToast.frame = CGRectMake(x, _chatButton.center.y - h / 2.0, w, h);
+    _chatToast.lineBreakMode = NSLineBreakByTruncatingTail;
+    [_launcher bringSubviewToFront:_chatToast];
+    [UIView animateWithDuration:0.25 animations:^{ self->_chatToast.alpha = 1; }];
+    [UIView animateWithDuration:0.4 delay:5.0 options:UIViewAnimationOptionAllowUserInteraction
+                     animations:^{ self->_chatToast.alpha = 0; } completion:nil];
+    UIImpactFeedbackGenerator* tap = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [tap impactOccurred];
+}
+
 - (void)openChat
 {
     if (self.presentedViewController) return;
+    _chatBadge.hidden = YES;
+    _chatToast.alpha = 0;
     NSString* server = _statsURL.length ? _statsURL : [NSUserDefaults.standardUserDefaults stringForKey:@"stats_url"];
     if (server.length == 0) {
         _status.text = @"ต่ออินเทอร์เน็ตก่อน แล้วเปิดแชทอีกครั้ง";

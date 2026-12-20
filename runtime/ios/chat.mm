@@ -297,6 +297,9 @@ namespace
                 [s->_messages addObject:m];
             }
             while (s->_messages.count > 200) [s->_messages removeObjectAtIndex:0];
+            // Read up to here: the launcher's 💬 badge counts from this id.
+            if (s->_lastId > [NSUserDefaults.standardUserDefaults doubleForKey:@"chat_last_seen"])
+                [NSUserDefaults.standardUserDefaults setDouble:(double)s->_lastId forKey:@"chat_last_seen"];
             s->_note.text = s->_messages.count ? @"สุภาพกันนะครับ · ข้อความแสดงให้ทุกคนเห็น" : @"ยังไม่มีข้อความ เริ่มทักทายได้เลย";
             if (list.count) {
                 [s->_table reloadData];
