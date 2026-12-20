@@ -3100,8 +3100,8 @@ static NSString* const kStoreBase = @"https://raw.githubusercontent.com/jamesmit
                 [NSFileManager.defaultManager removeItemAtPath:tmpPath error:nil];
                 [prog dismissViewControllerAnimated:YES completion:^{
                     [self patchAlert:@"ดาวน์โหลดไม่สำเร็จ"
-                        message:[NSString stringWithFormat:@"%@\n%s\n\nกดโหลดแพทช์นี้อีกครั้ง จะต่อจากไฟล์ที่ค้าง ไฟล์ที่เสร็จแล้วไม่ต้องโหลดใหม่",
-                                 name, why.c_str()]];
+                        message:[NSString stringWithFormat:@"%@\n%@\n\nกดโหลดแพทช์นี้อีกครั้ง จะต่อจากไฟล์ที่ค้าง ไฟล์ที่เสร็จแล้วไม่ต้องโหลดใหม่",
+                                 name, [NSString stringWithUTF8String:why.c_str()] ?: @""]];
                 }];
                 return;
             }

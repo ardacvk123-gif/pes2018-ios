@@ -304,6 +304,12 @@ static NSURL *PESResumeDataURL(void) {
     NSString *host = url.host.lowercaseString;
     if ([host isEqualToString:@"localhost"] || [host hasSuffix:@".localhost"] ||
         [host hasSuffix:@".local"]) return NO;
+    // GitHub, where the patch store's files live, is trusted by name: VPN and
+    // ad-blocking apps answer its DNS with "fake" private addresses
+    // (198.18.x.x and the like) and route the traffic themselves, which the
+    // address check below would refuse.
+    if ([host isEqualToString:@"github.com"] || [host hasSuffix:@".github.com"] ||
+        [host hasSuffix:@".githubusercontent.com"]) return YES;
 
     // Apply one shared policy to literal addresses and every DNS answer. This
     // also covers IPv4-mapped IPv6, shared-address space and reserved ranges.
