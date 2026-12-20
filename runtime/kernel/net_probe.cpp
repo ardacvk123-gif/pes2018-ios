@@ -21,7 +21,7 @@
 namespace
 {
     std::atomic<int> g_lines{ 0 };
-    constexpr int kMaxLines = 400;
+    constexpr int kMaxLines = 1500;
     std::atomic<uint32_t> g_nextHandle{ 0x7E000100 };
 
     bool Room() { return g_lines.fetch_add(1, std::memory_order_relaxed) < kMaxLines; }

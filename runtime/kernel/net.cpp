@@ -29,6 +29,7 @@
 #include <deque>
 #include <map>
 #include <set>
+#include "gate_server.h"
 #include <mutex>
 #include <random>
 #include <vector>
@@ -483,6 +484,7 @@ PPC_FUNC(__imp__NetDll_closesocket)
     std::lock_guard g(g_socketLock);
     auto it = g_sockets.find(ctx.r4.u32);
     if (it != g_sockets.end()) { PES17_CLOSESOCKET(it->second.host); g_sockets.erase(it); }
+    gate::Closed(ctx.r4.u32);
     ctx.r3.u64 = 0;
 }
 
@@ -542,7 +544,7 @@ PPC_FUNC(__imp__NetDll_connect)
             // A probe stand-in title server (10.126.x.x): the connection
             // "succeeds" with nobody behind it, so the title goes on to send
             // its first message, which NetDll_send logs.
-            if ((ip >> 16) == 0x0A7E) { ProbeConnected(ctx.r4.u32); ctx.r3.u64 = 0; return; }
+            if ((ip >> 16) == 0x0A7E) { ProbeConnected(ctx.r4.u32); gate::Connected(ctx.r4.u32); ctx.r3.u64 = 0; return; }
             t_lastError = 10061; ctx.r3.u64 = uint32_t(-1); return;   // refused: no servers
         }
     }
@@ -721,19 +723,7 @@ PPC_FUNC(__imp__NetDll_send)
 {
     const uint32_t socket = ctx.r4.u32, buffer = ctx.r5.u32, length = ctx.r6.u32;
     if (!kernel::OnlineProbe() || !IsProbeSocket(socket)) { ctx.r3.u64 = 0; return; }
-    const uint8_t* p = GuestPtr<const uint8_t>(buffer);
-    std::string hex, text;
-    char b[4];
-    for (uint32_t i = 0; p && i < length && i < 512; ++i)
-    {
-        std::snprintf(b, sizeof b, "%02x", p[i]);
-        hex += b;
-        text += (p[i] >= 32 && p[i] < 127) ? char(p[i]) : '.';
-    }
-    std::string line = "send on socket " + std::to_string(socket) + ", " + std::to_string(length) + " bytes: " + hex;
-    kernel::ProbeLog(line.c_str());
-    line = "  as text: " + text;
-    kernel::ProbeLog(line.c_str());
+    if (const uint8_t* p = GuestPtr<const uint8_t>(buffer)) gate::Sent(socket, p, length);
     ctx.r3.u64 = length;
 }
 
@@ -741,8 +731,10 @@ PPC_FUNC(__imp__NetDll_send)
 PPC_FUNC(__imp__NetDll_recv)
 {
     if (!kernel::OnlineProbe() || !IsProbeSocket(ctx.r4.u32)) { ctx.r3.u64 = 0; return; }
-    t_lastError = 10035;   // WSAEWOULDBLOCK: the stand-in never answers
-    ctx.r3.u64 = uint32_t(-1);
+    uint8_t* out = GuestPtr<uint8_t>(ctx.r5.u32);
+    const int n = out ? gate::Receive(ctx.r4.u32, out, ctx.r6.u32) : -1;
+    if (n < 0) { t_lastError = 10035; ctx.r3.u64 = uint32_t(-1); return; }   // WSAEWOULDBLOCK
+    ctx.r3.u64 = uint32_t(n);
 }
 
 namespace
@@ -756,9 +748,20 @@ PPC_FUNC(__imp__NetDll_select)
 {
     if (!kernel::OnlineProbe()) { ctx.r3.u64 = 0; return; }
     const uint32_t readfds = ctx.r5.u32, writefds = ctx.r6.u32, exceptfds = ctx.r7.u32;
-    if (readfds) *GuestPtr<be32>(readfds) = 0;
+    // Readable: the probe sockets the stand-in server has an answer queued on.
+    uint32_t readable = 0;
+    if (readfds)
+    {
+        const uint32_t count = std::min<uint32_t>(FdCount(readfds), 64);
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const uint32_t socket = GuestPtr<be32>(readfds)[1 + i];
+            if (IsProbeSocket(socket) && gate::Readable(socket)) GuestPtr<be32>(readfds)[1 + readable++] = socket;
+        }
+        *GuestPtr<be32>(readfds) = readable;
+    }
     if (exceptfds) *GuestPtr<be32>(exceptfds) = 0;
-    ctx.r3.u64 = FdCount(writefds);
+    ctx.r3.u64 = FdCount(writefds) + readable;
 }
 
 // (socket, set)

@@ -5,6 +5,7 @@
 #include "log.h"
 #include "crash.h"
 #include "kernel/kernel.h"
+#include "kernel/gate_server.h"
 #include <cstring>
 #include <cstdio>
 #include <mutex>
@@ -227,50 +228,30 @@ GUEST_HOOK(825B9178)
 }
 
 // Online probe: the title's game-server traffic is Blowfish (tables at 83D85BF0).
-// sub_839DB290 is the key schedule (r3 the context, r4 the key, r5 its length),
-// sub_839DB9C8 encrypts (r3 context, r4 in, r5 out, r6 length) and sub_839DB858
-// decrypts with the same arguments. With "ทดสอบออนไลน์" on, log the key and the
-// plain bytes on both sides, so a stand-in server can be written from them.
-namespace
-{
-    void ProbeBytes(const char* what, uint32_t from, uint32_t length)
-    {
-        char line[1200];
-        const uint32_t shown = length > 512 ? 512 : length;
-        int at = std::snprintf(line, sizeof line, "%s, %u bytes: ", what, length);
-        for (uint32_t i = 0; i < shown && at < int(sizeof line) - 3; i++)
-            at += std::snprintf(line + at, sizeof line - at, "%02x", uint8_t(*GuestPtr<uint8_t>(from + i)));
-        kernel::ProbeLog(line);
-        at = std::snprintf(line, sizeof line, "  as text: ");
-        for (uint32_t i = 0; i < shown && at < int(sizeof line) - 2; i++)
-        {
-            const uint8_t c = *GuestPtr<uint8_t>(from + i);
-            line[at++] = (c >= 32 && c < 127) ? char(c) : '.';
-        }
-        line[at] = 0;
-        kernel::ProbeLog(line);
-    }
-}
-
+// sub_839DB290 is the key schedule (r3 the context, r4 the key, r5 its length);
+// sub_839DB858 encrypts and sub_839DB9C8 decrypts (r3 context, r4 in, r5 out,
+// r6 length). With "ทดสอบออนไลน์" on, the key goes to the stand-in server
+// (kernel/gate_server.cpp), which decodes and logs every message itself.
 GUEST_HOOK(839DB290)
 {
     if (kernel::OnlineProbe())
     {
         const uint32_t len = ctx.r5.u32;
-        ProbeBytes("blowfish key", ctx.r4.u32, len > 64 ? 64 : len);
+        if (len && len <= 56) gate::SetKey(GuestPtr<const uint8_t>(ctx.r4.u32), len);
     }
     GUEST_ORIG(839DB290)(ctx, base);
 }
 
 GUEST_HOOK(839DB9C8)
 {
-    if (kernel::OnlineProbe()) ProbeBytes("encrypt plain", ctx.r4.u32, ctx.r6.u32);
+    const uint32_t out = ctx.r5.u32, length = ctx.r6.u32;
     GUEST_ORIG(839DB9C8)(ctx, base);
-}
-
-GUEST_HOOK(839DB858)
-{
-    const uint32_t out = ctx.r5.u32, len = ctx.r6.u32;
-    GUEST_ORIG(839DB858)(ctx, base);
-    if (kernel::OnlineProbe()) ProbeBytes("decrypt plain", out, len);
+    if (kernel::OnlineProbe())
+    {
+        char line[200];
+        int at = std::snprintf(line, sizeof line, "gate: the title decrypted %u bytes: ", length);
+        for (uint32_t i = 0; i < length && i < 48 && at < int(sizeof line) - 3; i++)
+            at += std::snprintf(line + at, sizeof line - at, "%02x", uint8_t(*GuestPtr<uint8_t>(out + i)));
+        kernel::ProbeLog(line);
+    }
 }
